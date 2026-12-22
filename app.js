@@ -8,11 +8,12 @@ const LAT0 = 40.181, LON0 = 44.5125;
 const KY = 111035, KX = 111413 * Math.cos(LAT0 * Math.PI / 180) - 93;
 const toXY = (lat, lon) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 const toLL = (x, y) => [+(LAT0 + y / KY).toFixed(7), +(LON0 + x / KX).toFixed(7)];
-// Участок карты: повёрнутый прямоугольник, центр и полуразмеры в метрах, b — поворот. Чтобы сменить границы, правьте только эту строку
-const AREA = { x: 928, y: 380, b: -.752, hw: 545, hh: 1090 };
-const AR = [Math.cos(AREA.b), -Math.sin(AREA.b)], AU = [Math.sin(AREA.b), Math.cos(AREA.b)];
-const toArea = (x, y) => { const a = x - AREA.x, c = y - AREA.y; return [a * AR[0] + c * AR[1], a * AU[0] + c * AU[1]]; }, fromArea = (u, v) => [AREA.x + u * AR[0] + v * AU[0], AREA.y + u * AR[1] + v * AU[1]];
-const inArea = (x, y, m = 0) => { const [u, v] = toArea(x, y); return Math.abs(u) <= AREA.hw + m && Math.abs(v) <= AREA.hh + m; };
+// Вся карта и участок с подробностями: прямоугольники, центр и полуразмеры в метрах, b — поворот. Чтобы сменить границы, правьте только эти две строки
+const AREA = { x: -170, y: 0, b: 0, hw: 2593, hh: 2665 };
+const ZONE = { x: 928, y: 380, b: -.752, hw: 545, hh: 1090 };
+const toRect = (A, x, y) => { const a = x - A.x, c = y - A.y, k = Math.cos(A.b), q = Math.sin(A.b); return [a * k - c * q, a * q + c * k]; }, fromRect = (A, u, v) => { const k = Math.cos(A.b), q = Math.sin(A.b); return [A.x + u * k + v * q, A.y - u * q + v * k]; };
+const toArea = (x, y) => toRect(AREA, x, y), fromArea = (u, v) => fromRect(AREA, u, v);
+const inRect = (A, x, y, m) => { const [u, v] = toRect(A, x, y); return Math.abs(u) <= A.hw + m && Math.abs(v) <= A.hh + m; }, inArea = (x, y, m = 0) => inRect(AREA, x, y, m), inZone = (x, y) => inRect(ZONE, x, y, 0);
 const near = (r, m = 40) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { const [u, v] = toArea(r[i], r[i + 1]); a = Math.min(a, u); c = Math.max(c, u); b = Math.min(b, v); d = Math.max(d, v); } return a < AREA.hw + m && c > -AREA.hw - m && b < AREA.hh + m && d > -AREA.hh - m; };
 const BOX = (() => { const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => toLL(...fromArea(a * (AREA.hw + 40), b * (AREA.hh + 40)))), y = p.map(q => q[0]), x = p.map(q => q[1]); return [Math.min(...y), Math.min(...x), Math.max(...y), Math.max(...x)].map(v => +v.toFixed(5)); })();   // юг, запад, север, восток
 const FLOOR = 3.2;
@@ -145,6 +146,7 @@ function joinRings(parts) {                                        // сборк
   }
   return { rings: out, bad };
 }
+const FENCE = /^(fence|wall|retaining_wall|city_wall|hedge|guard_rail|jersey_barrier|cable_barrier|yes)$/;
 function compileOSM(elements) {
   const nodes = new Map(), ways = new Map(), rels = new Map();
   for (const e of elements) {
@@ -153,12 +155,12 @@ function compileOSM(elements) {
     else if (e.type === 'relation') rels.set(e.id, e);
   }
   const line = w => { const o = []; for (const id of w.nodes || []) { const n = nodes.get(id); if (!n) continue; const l = o.length; if (l && o[l - 2] === n.x && o[l - 1] === n.y) continue; o.push(n.x, n.y); } return o; };
-  const M = { b: [], g: [], r: [], p: [], streets: [], date: Date.now(), v: 3 }, ruStreet = new Map();
+  const M = { b: [], g: [], r: [], p: [], streets: [], f: [], n: [], x: [], e: [], date: Date.now(), v: 4 }, ruStreet = new Map();
   for (const w of ways.values()) { const t = w.tags; if (t && t.highway && t.name) for (const k of ['name', 'name:en', 'name:hy', 'name:ru']) if (t[k]) ruStreet.set(t[k], nm(t)); }
   const addr = t => { const s = t['addr:street:ru'] || ruStreet.get(t['addr:street']) || t['addr:street'] || t['addr:place'] || '', n = t['addr:housenumber'] || ''; return s && n ? s + ', ' + n : s || n; };
   const parts = [];
   const orgs = new Set(), org = (id, t, x, y, bid) => {
-    const k = kindOf(t), n = nm(t) || (NONAME.test(t.amenity || '') ? [k, t.operator || t.brand].filter(Boolean).join(' ') : ''); if (!n || orgs.has(id) || !inArea(x, y)) return; orgs.add(id); const o = { id, x, y, n, q: allNames(t) + ' ' + k.toLowerCase(), c: clsOf(t), k, a: addr(t), s: 0 };
+    const k = kindOf(t), n = nm(t) || (NONAME.test(t.amenity || '') ? [k, t.operator || t.brand].filter(Boolean).join(' ') : ''); if (!n || orgs.has(id) || !inArea(x, y)) return; orgs.add(id); if (!inZone(x, y)) { const o = { id, x, y, n, q: allNames(t), c: clsOf(t), k: '', o: 1, s: 0 }; if (bid) o.bid = bid; o.g = catOf(k, o.q, o.c); M.p.push(o); return; } const o = { id, x, y, n, q: allNames(t) + ' ' + k.toLowerCase(), c: clsOf(t), k, a: addr(t), s: 0 };
     const ph = [t.phone, t['contact:phone'], t['contact:mobile'], t.mobile].flatMap(splitTel); if (ph.length) o.ph = [...new Set(ph)].join('; ');
     const put = (f, v) => { if (v) o[f] = String(v).slice(0, 300); }; put('hr', t.opening_hours); put('w', t.website || t['contact:website'] || t.url); put('em', t.email || t['contact:email']); put('lv', t['addr:floor'] || String(t.level ?? '').split(';').map(v => v.trim()).filter(v => /^-?\d+$/.test(v)).map(v => +v < 0 ? v : +v + 1).join(', ')); put('cd', t['check_date:opening_hours'] || t.check_date); put('br', t['brand:wikidata']); put('bn', nm({ name: t['branch:ru'] || t['branch:en'] || t.branch })); if (bid) o.bid = bid; o.g = catOf(k, o.q, o.c); M.p.push(o);
   };
@@ -197,13 +199,14 @@ function compileOSM(elements) {
   }
   for (const w of ways.values()) {
     const t = w.tags; if (!t || used.has(w.id)) continue;
-    const l = line(w); if (l.length < 4) continue;
+    const l = line(w); if (l.length < 4) continue; if (FENCE.test(t.barrier || '') && !t.highway && near(l)) M.f.push(l);
     const closed = w.nodes[0] === w.nodes[w.nodes.length - 1] && l.length >= 8;
     if (t.highway && !(closed && t.area === 'yes')) {
       const c = ROAD[t.highway]; if (!c || !near(l)) continue;
-      const under = t.tunnel && t.tunnel !== 'no'; if (under && c[1] > 3) continue;
+      const under = t.tunnel && t.tunnel !== 'no', arch = t.tunnel === 'building_passage' || /^(yes|arcade)$/.test(t.covered || ''), shut = t.foot === 'no' || (/^(private|no)$/.test(t.access || '') && !/^(yes|designated|permissive|destination)$/.test(t.foot || ''));
+      const fl = under && c[1] < 3 && !arch ? 't' : shut ? 'x' : arch || (under && c[1] > 2) ? 'p' : t.footway === 'crossing' || t.highway === 'crossing' ? 'z' : '';
       const lanes = num(t.lanes);
-      M.r.push({ p: l, w: num(t.width) && num(t.width) < 40 ? num(t.width) : lanes && c[1] < 3 ? Math.max(c[0] * .6, lanes * 3.2) : c[0], c: c[1], n: c[1] < 5 ? nm(t) : '', q: allNames(t) });
+      M.r.push({ p: l, w: num(t.width) && num(t.width) < 40 ? num(t.width) : lanes && c[1] < 3 ? Math.max(c[0] * .6, lanes * 3.2) : c[0], c: c[1], n: c[1] < 5 && !(under && c[1] > 3) ? nm(t) : '', q: allNames(t), ...(fl && { f: fl }), ...(under && c[1] > 3 && { h: 1 }) });
     } else if (t.railway === 'rail' && !(t.tunnel && t.tunnel !== 'no')) { if (near(l)) M.r.push({ p: l, w: 2, c: 6, n: '' }); }
     else if (/^(river|canal|stream)$/.test(t.waterway || '') && !(t.tunnel && t.tunnel !== 'no')) { if (near(l)) M.r.push({ p: l, w: t.waterway === 'river' ? 9 : 2.5, c: 7, n: '' }); }
     else if (closed) poly('w' + w.id, t, [l.slice(0, 2).every((v, i) => v === l[l.length - 2 + i]) ? l.slice(0, -2) : l]);
@@ -214,6 +217,8 @@ function compileOSM(elements) {
   for (const [b, s] of cover) if (s >= b.ar * .5) { b.hid = 1; }
   for (const p of parts) if (!p.of || M.b.some(b => b.id === p.of && b.hid) || p.m > 0) M.b.push(p);
   for (const [id, n] of nodes) if (n.t && isOrg(n.t)) org('n' + id, n.t, n.x, n.y);
+  // Для пешей навигации: ворота и калитки, переходы, входы в здания
+  for (const n of nodes.values()) { const t = n.t; if (!t || !inArea(n.x, n.y)) continue; if (/^(gate|swing_gate|wicket_gate|door|turnstile|lift_gate|sliding_gate|entrance|kissing_gate|full-height_turnstile|chain)$/.test(t.barrier || '')) M.n.push([n.x, n.y, t.foot === 'no' || (!/lift_gate|chain/.test(t.barrier) && !/^(yes|designated|permissive)$/.test(t.foot || '') && (/^(private|no)$/.test(t.access || '') || t.locked === 'yes')) ? 0 : 1]); if (t.highway === 'crossing' && t.crossing !== 'no') M.x.push([n.x, n.y]); if (t.entrance && t.entrance !== 'no' && !/^(emergency|exit|service|garage)$/.test(t.entrance)) M.e.push([n.x, n.y]); }
   // Филиалам без телефона подходит общий номер сети, если он повторяется у нескольких филиалов
   const nets = new Map(); for (const p of M.p) if (p.br) { let g = nets.get(p.br); if (!g) nets.set(p.br, g = { t: new Map(), w: '' }); for (const x of splitTel(p.ph)) { const k = x.replace(/\D/g, ''); const e = g.t.get(k) || [x, 0]; e[1]++; g.t.set(k, e); } if (p.w && !g.w) g.w = p.w; }
   for (const p of M.p) if (p.br) { const g = nets.get(p.br); if (!p.ph) { const e = [...g.t.values()].sort((a, b) => b[1] - a[1])[0]; if (e && e[1] > 1) { p.ph = e[0]; p.net = 1; } } if (!p.w && g.w) p.w = g.w; }
@@ -226,11 +231,6 @@ function compileOSM(elements) {
   for (const r of M.r) delete r.q;
   return M;
 }
-/* Карта из прежней версии охватывала весь Кентрон: оставляем от неё только выбранный участок, без интернета */
-function crop(m) {
-  const keep = new Set(m.b.filter(b => !b.of && inArea(...b.c)).map(b => b.id)); m.b = m.b.filter(b => b.of ? keep.has(b.of) : keep.has(b.id)); m.g = m.g.filter(g => near(g.r[0])); m.r = m.r.filter(r => near(r.p)); m.p = m.p.filter(p => inArea(p.x, p.y));
-  for (const p of m.p) if (!p.s) p.g = catOf(p.k, p.q, p.c); m.streets = m.streets.map(s => ({ ...s, l: s.l.filter(l => inArea(l[0], l[1], -15)) })).filter(s => s.l.length); m.cut = 1; return m;
-}
 const CELL = 60;
 function buildGrid(bs) {
   const g = new Map();
@@ -242,7 +242,7 @@ function findAt(bs, g, x, y) { let best = null; for (const i of g.get(Math.floor
 
 /* ───────── 4. Загрузка карты из интернета (один раз) ───────── */
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const QUERY = `[out:json][timeout:90][bbox:${BOX.join(',')}];(way[building];rel[building];way["building:part"];rel["building:part"];way[highway];way[railway=rail];way[waterway];way[natural];rel[natural];way[leisure];rel[leisure];way[landuse];rel[landuse];way[place=square];way[amenity~"^(parking|fountain)$"];nwr[name][amenity];nwr[name][shop];nwr[name][tourism];nwr[name][historic];nwr[name][office];nwr[name][craft];nwr[name][healthcare];nwr[name][leisure];node[name][railway=station];nwr[!name][amenity~"^(kindergarten|school|clinic|hospital|doctors|dentist|pharmacy|bank|atm|police|post_office|fuel)$"];);out body qt;>;out skel qt;`;
+const QUERY = `[out:json][timeout:90][bbox:${BOX.join(',')}];(way[building];rel[building];way["building:part"];rel["building:part"];way[highway];way[railway=rail];way[waterway];way[natural];rel[natural];way[leisure];rel[leisure];way[landuse];rel[landuse];way[place=square];way[amenity~"^(parking|fountain)$"];nwr[name][amenity];nwr[name][shop];nwr[name][tourism];nwr[name][historic];nwr[name][office];nwr[name][craft];nwr[name][healthcare];nwr[name][leisure];node[name][railway=station];way[barrier~"^(fence|wall|retaining_wall|city_wall|hedge|guard_rail|jersey_barrier|cable_barrier|yes)$"];node[barrier];node[highway=crossing];node[entrance];nwr[!name][amenity~"^(kindergarten|school|clinic|hospital|doctors|dentist|pharmacy|bank|atm|police|post_office|fuel)$"];);out body qt;>;out skel qt;`;
 async function getJSON(url, opt, wait, onBytes) {
   const c = new AbortController(); let t = setTimeout(() => c.abort(), wait);
   try {
@@ -259,11 +259,11 @@ async function downloadMap(say) {
     say(`Запрашиваю карту, сервер ${i + 1} из ${SERVERS.length}…`, .04 + i * .03);
     try {
       const d = await getJSON(SERVERS[i], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(QUERY) }, 60000, n => say(`Скачано ${(n / 1048576).toFixed(1)} МБ`, Math.min(.75, .1 + n / 2e7)));
-      if (d.elements && !d.remark && d.elements.filter(e => e.type === 'way').length > 300) el = d.elements;
+      if (d.elements && !d.remark && d.elements.filter(e => e.type === 'way').length > 3000) el = d.elements;
     } catch (e) { if (!navigator.onLine) throw new Error('Нет подключения к интернету. Подключитесь и попробуйте ещё раз.'); }
   }
   if (!el) {                                                    // запасной путь: основной сервер OSM, квадратами
-    const n = 3, all = new Map(); let k = 0;
+    const n = 4, all = new Map(); let k = 0;
     const load = async (s, w, no, e, depth) => {
       let d;
       try { d = await getJSON(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${[w, s, e, no].map(v => v.toFixed(6)).join(',')}`, {}, 60000); }
@@ -376,7 +376,7 @@ function facade(b, x, y, f) {
   if (!e) return null; e.z = f < 0 ? .2 : clamp(((f || 1) - .5) * floorH(b), 1, Math.max(1, heightOf(b) - .5)); return e;
 }
 function seat(p) {                                                   // место организации из OSM: этаж указал пользователь, либо он есть в данных
-  const b = p.b; p.fl = S.lv[p.id] ?? flo(p.lv); p.px = p.x; p.py = p.y; p.face = null; if (!b) { p.z = 0; return; } if (p.bid && p.fl == null) { p.z = heightOf(b); return; }
+  const b = p.b; p.fl = S.lv[p.id] ?? flo(p.lv); p.px = p.x; p.py = p.y; p.face = null; if (p.o) { p.z = b ? heightOf(b) : 0; return; } if (!b) { p.z = 0; return; } if (p.bid && p.fl == null) { p.z = heightOf(b); return; }
   const e = facade(b, p.x, p.y, p.fl); if (e) { p.px = e.x; p.py = e.y; p.z = e.z; p.face = e; } else p.z = heightOf(b);
 }
 function reseat(b) {                                                 // этажи в доме изменились: высота, иконки, обзор камер
@@ -410,12 +410,13 @@ function buildGround() {
   const m = new Mesh(60000), Q = 25000, pc = i => [i, 0, 0, 255];
   const box = (a, b, c, d, k) => { const n = m.n; for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) m.g(...fromArea(u, v), 0, 0, ...pc(k), 0); m.i.push(n, n + 1, n + 2, n, n + 2, n + 3); }, { hw, hh } = AREA; box(-hw, -hh, hw, hh, 0);
   for (const k of [0, 1, 2, 4, 3]) for (const g of S.map.g) if (g.k === k) addPoly(m, g.r, pc([1, 2, 3, 4, 5][k]));
-  const R = S.map.r;
+  const R = S.map.r.filter(r => !r.h);
   for (const r of R) if (r.c === 7) addLine(m, r.p, r.w / 2, pc(4), 1, true);
   for (const r of R) if (r.c === 5) addLine(m, r.p, r.w / 2, pc(9), .35, false);
   for (const r of R) if (r.c < 5 && r.c !== 3) addLine(m, r.p, r.w / 2 + .7, pc(6), r.c < 2 ? 1.6 : r.c === 2 ? 1 : .5, r.c < 3);
   for (const c of [4, 3, 2, 1, 0]) for (const r of R) if (r.c === c) addLine(m, r.p, r.w / 2, pc(c === 0 ? 8 : c === 3 ? 5 : 7), c < 2 ? 1 : c === 2 ? .55 : .3, true);
   for (const r of R) if (r.c === 6) addLine(m, r.p, .8, pc(10), .6, false);
+  for (const f of S.map.f || []) addLine(m, f, .16, pc(10), .45, false);
   box(-Q, -Q, -hw, Q, 19); box(hw, -Q, Q, Q, 19); box(-hw, -Q, hw, -hh, 19); box(-hw, hh, hw, Q, 19); addLine(m, [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].flatMap(p => fromArea(...p)), 1, pc(20), 1.2, true, true);   // всё за границей участка закрыто
   GB = upload(m, true, GB);
 }
@@ -469,6 +470,7 @@ function addShape(m, o, sel) {
   const c = colorOf(o);
   if (o.pts && typeOf(o).geom === 'poly' && o.pts.length >= 6) { addPoly(m, orient([o.pts]), rgb(c, sel ? .42 : .26)); addLine(m, o.pts, .8, rgb(c, 1), sel ? 2 : 1.3, true, true); }
   else if (o.pts && o.pts.length >= 4) { addLine(m, o.pts, 1.6, rgb('#ffffff', .9), sel ? 4.2 : 3.2, true); addLine(m, o.pts, 1.1, rgb(c, 1), sel ? 3 : 2.1, true); }
+  if (!o.pts && o.xy && blocks(o)) { const r = (o.wide || 6) / 2, c2 = []; for (let i = 0; i < 24; i++) c2.push(o.xy[0] + Math.cos(i * Math.PI / 12) * r, o.xy[1] + Math.sin(i * Math.PI / 12) * r); addPoly(m, [c2], rgb('#b3261e', sel ? .45 : .28)); addLine(m, c2, .2, rgb('#b3261e', .9), 1, false, true); }
   if (o.type === 'camera' && o.xy) { const r = sectorRing(o); if (o.fov >= 355) r.splice(0, 2); if (S.set.vis === false || !GRID) addPoly(m, orient([r]), rgb(c, sel ? .42 : .24));
     else { addPoly(m, orient([r]), rgb(c, sel ? .12 : .06)); const k = rgb(c, sel ? .42 : .26); for (const q of camVis(o).quads) { const i = m.g(q[0], q[1], 0, 0, ...k, 0); m.g(q[2], q[3], 0, 0, ...k, 0); m.g(q[4], q[5], 0, 0, ...k, 0); m.g(q[6], q[7], 0, 0, ...k, 0); m.i.push(i, i + 1, i + 2, i, i + 2, i + 3); } }
     addLine(m, r, .35, rgb(c, sel ? .9 : .6), sel ? 1.3 : .8, false, true); }
@@ -478,6 +480,7 @@ function buildShapes() {
   for (const o of visible()) if (!UI.draft || UI.draft.id !== o.id) addShape(m, o, UI.sel === o.id);
   DB2 = upload(m, true, DB2); m = new Mesh();
   if (UI.draft) addShape(m, UI.draft, true); if (UI.route) { addLine(m, UI.route.pts, 1.7, rgb('#ffffff', .95), 4.6, true); addLine(m, UI.route.pts, 1.2, rgb('#1d5fbf', 1), 3.2, true); }
+  if (UI.nav && UI.nav.r) { addLine(m, UI.nav.r.pts, 1.7, rgb('#ffffff', .95), 5, true); addLine(m, UI.nav.r.pts, 1.2, rgb('#1d5fbf', 1), 3.6, true); } if (S.cat) addLine(m, [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => fromRect(ZONE, a * ZONE.hw, b * ZONE.hh)), .8, rgb('#a3243b', .7), 1.4, true, true);
   if (UI.draw && UI.draw.pts.length) { const p = UI.draw.pts, c = UI.draw.color; if (UI.draw.geom === 'poly' && p.length >= 6) addPoly(m, orient([p]), rgb(c, .28)); if (p.length >= 4) addLine(m, p, .8, rgb(c, 1), 1.8, true, UI.draw.geom === 'poly' && p.length >= 6); for (let i = 0; i < p.length; i += 2) addLine(m, [p[i], p[i + 1], p[i] + .1, p[i + 1]], 1, rgb(c, 1), 4.5, true); }
   DR = upload(m, true, DR); relabel();
 }
@@ -492,11 +495,11 @@ glc.addEventListener('webglcontextrestored', () => { if (initGL() && S.map) { bu
 
 /* ───────── 7. Камера и жесты ───────── */
 const FOV = 36 * Math.PI / 180, TAN = Math.tan(FOV / 2), MAXP = 1.22;
-const C = { x: AREA.x, y: AREA.y, d: 1500, b: AREA.b, p: .9 };
+const C = { x: ZONE.x, y: ZONE.y, d: 1500, b: ZONE.b, p: .9 };
 let V = null;
 const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; };
 function setCam() {
-  { const [u, v] = toArea(C.x, C.y); if (Math.abs(u) > AREA.hw || Math.abs(v) > AREA.hh) [C.x, C.y] = fromArea(clamp(u, -AREA.hw, AREA.hw), clamp(v, -AREA.hh, AREA.hh)); } C.d = clamp(C.d, 60, 4600); C.p = clamp(C.p, 0, MAXP);
+  { const [u, v] = toArea(C.x, C.y); if (Math.abs(u) > AREA.hw || Math.abs(v) > AREA.hh) [C.x, C.y] = fromArea(clamp(u, -AREA.hw, AREA.hw), clamp(v, -AREA.hh, AREA.hh)); } C.d = clamp(C.d, 60, 8000); C.p = clamp(C.p, 0, MAXP);
   const sb = Math.sin(C.b), cb = Math.cos(C.b), sp = Math.sin(C.p), cp = Math.cos(C.p);
   const f = [sb * sp, cb * sp, -cp], r = [cb, -sb, 0], u = [sb * cp, cb * cp, sp], e = [C.x - f[0] * C.d, C.y - f[1] * C.d, C.d * cp], as = W / H, n = Math.max(2, C.d * .08), F = C.d * 3 + 16000;
   const dt = a => -(a[0] * e[0] + a[1] * e[1] + a[2] * e[2]);
@@ -535,20 +538,19 @@ function dragTo(x0, y0, x1, y1) {
 glc.addEventListener('pointerdown', e => {
   glc.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); anim = null; vel = null; clearTimeout(longT); document.activeElement && document.activeElement.blur && document.activeElement.blur();
   if (pts.size === 1) { G = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false, rot: e.button === 2 || e.ctrlKey }; const g = G; longT = setTimeout(() => { if (G === g && !g.moved && pts.size === 1) { g.moved = true; UI.long(g.x, g.y); } }, 550); }
-  else if (pts.size === 2) G = { two: true, m0: mid(), m: mid(), mode: '', moved: true, tw: false, y: [...pts.values()].map(p => p.y) };
+  else if (pts.size === 2) G = { two: true, m0: mid(), m: mid(), mode: '', moved: true, tw: false }; if (UI.nav) navFree();
 });
 glc.addEventListener('pointermove', e => {
   const p = pts.get(e.pointerId); if (!p || !G) return; const ox = p.x, oy = p.y; p.x = e.clientX; p.y = e.clientY;
   if (pts.size === 1 && !G.two) {
-    if (!G.moved && Math.hypot(p.x - G.sx, p.y - G.sy) < 8) return; if (!G.moved) { G.moved = true; clearTimeout(longT); }
+    if (!G.moved && Math.hypot(p.x - G.sx, p.y - G.sy) < 8) return; if (!G.moved) { G.moved = true; clearTimeout(longT); if (UI.nav) navFree(); }
     if (G.rot) { C.b += (p.x - ox) * .006; C.p -= (p.y - oy) * .005; } else { const t = performance.now(), d = dragTo(G.x, G.y, p.x, p.y), dt = Math.max(8, t - (G.lt || t - 16)); vel = [d[0] / dt, d[1] / dt, t]; G.lt = t; }
     G.x = p.x; G.y = p.y; setCam();
   } else if (pts.size === 2 && G.two) {
-    const m = mid(), o = G.m; if (!G.mode) { const dd = Math.abs(m.d - G.m0.d), my = m.y - G.m0.y, ys = [...pts.values()].map(q => q.y), d1 = ys[0] - G.y[0], d2 = ys[1] - G.y[1]; if (d1 * d2 > 0 && Math.min(Math.abs(d1), Math.abs(d2)) > 9 && dd < 14 && Math.abs(my) > Math.abs(m.x - G.m0.x)) G.mode = 'tilt'; else if (dd > 14 || Math.abs(m.a - G.m0.a) > .12 || Math.hypot(m.x - G.m0.x, my) > 34) G.mode = 'zoom'; else return; G.m = m; return; }
-    if (G.mode === 'tilt') C.p -= (m.y - o.y) * .006;
-    else {
+    const m = mid(), o = G.m; if (!G.mode) { const dd = Math.abs(m.d - G.m0.d), my = m.y - G.m0.y; if (dd > 14 || Math.abs(m.a - G.m0.a) > .12 || Math.hypot(m.x - G.m0.x, my) > 34) G.mode = 'zoom'; else return; G.m = m; return; }     // наклон пальцами отключён намеренно: вид меняет только кнопка 2D/3D
+    {
       const g = groundAt(o.x, o.y, 6); let da = m.a - o.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; G.ra = (G.ra || 0) + da;
-      if (Math.abs(G.ra) > .16) G.tw = true; C.d = clamp(C.d * o.d / Math.max(20, m.d), 60, 4600); if (G.tw) C.b -= da; setCam();
+      if (Math.abs(G.ra) > .5) G.tw = true; C.d = clamp(C.d * o.d / Math.max(20, m.d), 60, 8000); if (G.tw) C.b -= da; setCam();
       const h = g && groundAt(m.x, m.y, 6); if (h) { C.x += g[0] - h[0]; C.y += g[1] - h[1]; }
     }
     G.m = m; setCam();
@@ -594,6 +596,7 @@ const IC = {
   star: 'M12 3l2.700 5.800 6.300.8-4.600 4.400 1.200 6.300-5.600-3.100-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z', flag: 'M6 21V4h13l-3 4 3 4H6', key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l3 3', alert: 'M12 4l9 16H3zM12 10v4M12 17v.2', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', car: 'M4 17v-5l2-5h12l2 5v5zM6 17v2M18 17v2M7.500 13.500h.5M16 13.500h.5M4.500 11h15', tree: 'M12 21v-7M12 3l6 11H6z', box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', wifi: 'M3 10a13 13 0 0118 0M6.500 13.500a8 8 0 0111 0M12 18v.2',
   med: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5z', pill: 'M5 13l8-8a4.200 4.200 0 016 6l-8 8a4.200 4.200 0 01-6-6zM9 9l6 6', kid: 'M12 3a3 3 0 100 6 3 3 0 000-6zM5 21l3-9h8l3 9zM12 12v5', cap: 'M2 9l10-5 10 5-10 5zM6 11.500V16c3 3 9 3 12 0v-4.500M22 9v6', book: 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14', bank: 'M3 9l9-5 9 5zM5 9v9M10 9v9M14 9v9M19 9v9M3 20h18', law: 'M12 4v16M7 20h10M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z', food: 'M7 3v18M4 3v5a3 3 0 006 0V3M17 21V3c-3 2-3.500 7-2 10h2', bed: 'M3 19V6M3 16h18v3M21 16v-3a3 3 0 00-3-3h-8v6M6.500 10a1.500 1.500 0 100 3 1.500 1.500 0 000-3z', basket: 'M3 10h18l-2 10H5zM8 10l3-6M16 10l-3-6', bag: 'M5 8h14l1 13H4zM9 8V7a3 3 0 016 0v1', cut: 'M7.500 8L20 18M7.500 16L20 6M5.500 4a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM5.500 15a2.500 2.500 0 100 5 2.500 2.500 0 000-5z', gym: 'M6 7v10M3 9.500v5M18 7v10M21 9.500v5M6 12h12', church: 'M12 2v7M9 5h6M5 21v-8l7-4 7 4v8zM12 21v-4', case: 'M4 8h16v12H4zM9 8V5h6v3M4 13h16',
   meet: 'M8 5a3 3 0 100 6 3 3 0 000-6zM16 5a3 3 0 100 6 3 3 0 000-6zM2 20c0-4 2-6 6-6 2 0 3 .5 4 1.500 1-1 2-1.500 4-1.500 4 0 6 2 6 6z', cal: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4', lock: 'M5 11h14v10H5zM8 11V8a4 4 0 018 0v3M12 15v2', face: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9v1.500M15 9v1.500M12 9v4h-1M9 15.500c2 1.500 4 1.500 6 0', del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
+  walk: 'M13 3a1.800 1.800 0 100 3.600 1.800 1.800 0 000-3.600zM9 21l2.500-6-2-3 1.500-4.500 3 1.500 1.500 2.500 3 1M11 8L7.500 10 7 13M11.500 15l3 2 1 4', fence: 'M4 21V8l2-3 2 3v13zM10 21V8l2-3 2 3v13zM16 21V8l2-3 2 3v13zM2 12h20M2 17h20', arch: 'M3 21V4h18v17M8 21v-7a4 4 0 018 0v7M3 21h5M16 21h5', drive: 'M4 4v16M20 4v16M12 20V7M7.500 11.500L12 7l4.500 4.500', turnl: 'M18 20v-7a4 4 0 00-4-4H5M9 5L5 9l4 4', turnr: 'M6 20v-7a4 4 0 014-4h9M15 5l4 4-4 4', up: 'M12 21V4M6 10l6-6 6 6',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', list: 'M8 6h12M8 12h12M8 18h12M4 6h.2M4 12h.2M4 18h.2', x: 'M6 6l12 12M18 6L6 18', filter: 'M4 5h16l-6 8v6l-4 2v-8z', north: 'M12 3l5 9H7zM7 12l5 9 5-9', me: 'M20 4L4 11l7 2 2 7z', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', photo: 'M4 7h4l2-3h4l2 3h4v13H4zM12 10a3.500 3.500 0 100 7 3.500 3.500 0 000-7z', back: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', phone: 'M6 3h4l2 5-2.500 1.500a11 11 0 005 5L16 12l5 2v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', trash: 'M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14', street: 'M8 21L10 3M16 21L14 3M12 5v3M12 11v3M12 17v3', pin: 'M12 21s7-6.500 7-11.500a7 7 0 10-14 0C5 14.500 12 21 12 21zM12 7.500a2 2 0 100 4 2 2 0 000-4z'
 };
 const ic = (n, s) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${s ? ` style="width:${s}px;height:${s}px"` : ''}><path d="${IC[n] || IC.pin}"/></svg>`;
@@ -616,6 +619,7 @@ function textSprite(t, size, weight, col, one) {
 }
 /* Значок организации. Бледный, с пунктиром — этаж не указан, показан на первом */
 function catSprite(g, faint, big) { const k = CAT[g] || CAT.office, r = big ? 15 : 11.5, w = r * 2 + 6; return sprite('cat' + k.id + (faint ? 'f' : '') + r + dark, w, w, x => { const m = w / 2; x.beginPath(); x.arc(m, m, r, 0, 7); x.fillStyle = faint ? (dark ? 'rgba(46,38,44,.9)' : 'rgba(255,253,251,.92)') : k.c; x.fill(); x.lineWidth = 1.6; x.strokeStyle = faint ? k.c : '#fff'; if (faint) x.setLineDash([3, 2.4]); x.stroke(); x.setLineDash([]); const q = r / 17; x.translate(m - 12 * q, m - 12 * q); x.scale(q, q); x.strokeStyle = faint ? (dark ? '#d9c8c0' : k.c) : '#fff'; x.lineWidth = 2.3; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[k.i])); }); }
+function countSprite(g, n) { const k = CAT[g] || CAT.office, w = 40; return sprite('cnt' + k.id + n + dark, w, w, x => { x.beginPath(); x.arc(20, 20, 17, 0, 7); x.fillStyle = k.c; x.fill(); x.lineWidth = 2.4; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#fff'; x.font = '700 15px ' + FF; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, 20, 20.5); }); }
 function pinSprite(o, sel) { const c = colorOf(o), i = o.type === 'org' && CAT[o.cg] && o.cg !== 'office' ? CAT[o.cg].i : typeOf(o).icon, r = sel ? 21 : 16, w = r * 2 + 8, faint = o.face && o.fl == null && o.type === 'org'; return sprite('pin' + c + i + r + (faint ? 'f' : ''), w, w, x => { x.shadowColor = 'rgba(30,10,10,.35)'; x.shadowBlur = 4; x.shadowOffsetY = 1; x.fillStyle = '#fff'; x.beginPath(); x.arc(w / 2, w / 2, r, 0, 7); x.fill(); x.shadowColor = 'transparent'; x.fillStyle = x.strokeStyle = c; x.beginPath(); x.arc(w / 2, w / 2, r - 2, 0, 7); if (faint) { x.lineWidth = 2; x.setLineDash([4, 3]); x.stroke(); x.setLineDash([]); } else x.fill(); const k = r / 18; x.translate(w / 2 - 12 * k, w / 2 - 12 * k); x.scale(k, k); x.strokeStyle = faint ? c : '#fff'; x.lineWidth = 2.2; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[i] || IC.pin)); }); }
 const stem = (o, sel) => o.face ? 0 : sel ? 38 : 30;                   // то, что стоит на фасаде, рисуем ровно на своём этаже, без ножки
 let hits = [], LAB = [], PINS = [], labT = -1e9, labOld = false, shown = new Set();
@@ -630,7 +634,7 @@ function layout() {
   const mine = visible().filter(o => !UI.draft || UI.draft.id !== o.id); if (UI.draft && UI.draft.xy) mine.push(UI.draft);
   const A = []; for (const o of mine) { const p = project(...o.at); if (p && p[2] < 9000 && p[0] > -60 && p[0] < W + 60 && p[1] > -60 && p[1] < H + 90) A.push([o, p, o === UI.draft || UI.sel === o.id]); }
   A.sort((a, b) => b[2] - a[2] || a[1][2] - b[1][2]);
-  for (const [o, p, sel] of A) { const y = p[1] - stem(o, sel); if (sel) boxes.push([p[0] - 22, y - 22, p[0] + 22, y + 22]); const pin = sel || free(p[0], y, 30, 30), it = { o, sel, pin, t: null, back: !sel && !!o.face && C.p > .25 && C.d < 1500 && hidden(...o.at) }; PINS.push(it); if (pin) T.push([it, p, y]); }
+  for (const [o, p, sel] of A) { const y = p[1] - stem(o, sel); if (sel) boxes.push([p[0] - 22, y - 22, p[0] + 22, y + 22]); const pin = sel || free(p[0], y, 30, 30), it = { o, sel, pin, t: null, back: false }; PINS.push(it); if (pin) T.push([it, p, y]); }
   for (const [it, p, y] of T) { const { o, sel } = it; if (o.title && (sel || C.d < 1400) && !(o.face && o.b === HB && C.p > .3)) { const c = dark ? '#fff' : '#261b18', m = measure(o.title, 13, 700); if (sel || free(p[0], y - 20 - m.h / 2, m.w, m.h)) it.t = [o.title, 13, 700, c]; } }
   if (!S.set.labels) return;
   const ink = dark ? '#efe2dc' : '#3a2a26', L = [[6500, 13], [3600, 13], [1700, 12], [1700, 12], [600, 12]], on = q => q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H;
@@ -641,11 +645,15 @@ function layout() {
     const d = far(l[0], l[1]); if (d > lim) continue; const a = project(l[0], l[1], 0); if (!on(a)) continue; const k = d * .02, b = project(l[0] + l[2] * k, l[1] + l[3] * k, 0); if (!b) continue; const an = Math.atan2(b[1] - a[1], b[0] - a[0]), cs = Math.abs(Math.cos(an)), sn = Math.abs(Math.sin(an)), m = measure(g.n, size, 600, true);
     if (!free(a[0], a[1], m.w * cs + m.h * sn, m.w * sn + m.h * cs)) continue; LAB.push({ st: l, k, t: g.n, size, x: l[0], y: l[1] }); if (++n > 45) break; } }
   const near = (k, R, max, lim, f) => { const l = []; for (const e of binNear(C.x, C.y, R, k)) { const x = k ? e.c[0] : e.x, y = k ? e.c[1] : e.y, d = far(x, y); if (d < lim) l.push([e, d + (shown.has(e) ? -200 : 0)]); } l.sort((a, b) => a[1] - b[1]); let c = 0, tries = 0; for (const q of l) { if (c >= max || tries++ > 500) break; if (f(q[0])) { c++; next.add(q[0]); } } }, next = new Set();
-  const poi = (p, far_) => {
-    if (p.own || (p.dup && !far_)) return false; const q = project(p.px, p.py, p.z || 0); if (!on(q) || (p.face && C.p > .25 && C.d < 900 && hidden(p.px, p.py, p.z))) return false; if (!free(q[0], q[1], far_ ? 26 : 23, far_ ? 26 : 23)) return false;
-    const m = measure(p.n, 12, 500), t = (far_ ? C.d < 1300 : C.d < 700) && !(HB && p.b === HB && C.p > .3) && free(q[0], q[1] + 14 + m.h / 2, m.w, m.h); LAB.push({ ico: p.g || 'office', faint: !!p.face && p.fl == null, big: far_, t: t ? p.n : '', size: 12, weight: 500, col: dark ? '#e6d8d2' : '#43302b', x: p.px, y: p.py, z: p.z || 0, p }); return true;
+  const poi = p => {
+    if (p.own || p.dup) return false; if (p.o) return add(p.n, 12, 500, dark ? '#d8c3e6' : '#5a3d78', p.px, p.py, p.z || 0, 0, { p }); const q = project(p.px, p.py, p.z || 0); if (!on(q) || (p.face && C.p > .25 && hidden(p.px, p.py, p.z))) return false; if (!free(q[0], q[1], 23, 23)) return false;
+    const m = measure(p.n, 12, 500), t = C.d < 700 && !(HB && p.b === HB && C.p > .3) && free(q[0], q[1] + 14 + m.h / 2, m.w, m.h); LAB.push({ ico: p.g || 'office', faint: !!p.face && p.fl == null, t: t ? p.n : '', size: 12, weight: 500, col: dark ? '#e6d8d2' : '#43302b', x: p.px, y: p.py, z: p.z || 0, p }); return true;
   };
-  if (S.cat) { const l = S.map.p.filter(p => !p.s && p.g === S.cat).map(p => [p, far(p.px, p.py)]).sort((a, b) => a[1] - b[1]); let c = 0; for (const [p] of l) if (poi(p, true) && ++c > 90) break; }
+  if (S.cat) {                                                       // ни одна иконка не прячется: ни за домом, ни под соседней. Близкие собираются в кружок с числом
+    const gs = []; for (const e of catShown()) { const a = e.o ? e.o.at : [e.p.px, e.p.py, e.p.z || 0], q = project(...a); if (!q || q[0] < -20 || q[0] > W + 20 || q[1] < -20 || q[1] > H + 20) continue; const g = gs.find(g => Math.abs(g.q[0] - q[0]) < 29 && Math.abs(g.q[1] - q[1]) < 29); if (g) g.l.push(e); else gs.push({ q, a, l: [e] }); }
+    for (const g of gs) boxes.push([g.q[0] - 15, g.q[1] - 15, g.q[0] + 15, g.q[1] + 15]);
+    for (const g of gs) { const e = g.l[0], one = g.l.length < 2, m = measure(e.n, 12, 500), t = one && C.d < 1300 && free(g.q[0], g.q[1] + 17 + m.h / 2, m.w, m.h); LAB.push({ ico: S.cat, faint: one && (e.o ? !!e.o.face && e.o.fl == null : !!e.p.face && e.p.fl == null), big: true, cl: one ? null : g.l, t: t ? e.n : '', size: 12, weight: 500, col: dark ? '#e6d8d2' : '#43302b', x: g.a[0], y: g.a[1], z: g.a[2], p: e.p, o: e.o }); }
+  }
   else if (S.set.poi && C.d < 800) near(0, Math.min(500, C.d * 1.1), 44, 700, p => poi(p));
   if (C.d < 600) near(1, Math.min(420, C.d), 40, 560, b => !(C.p > .25 && hidden(b.c[0], b.c[1], heightOf(b) + .2)) && add(b.u, 11, 600, dark ? '#cdb5ab' : '#7a4a3c', b.c[0], b.c[1], heightOf(b), 0));
   shown = next;
@@ -667,7 +675,8 @@ function overlay(now) {
   for (const l of LAB) {
     const q = project(l.x, l.y, l.z || 0); if (out(q, 80)) continue;
     if (l.st) { const b = project(l.x + l.st[2] * l.k, l.y + l.st[3] * l.k, 0); if (!b) continue; let an = Math.atan2(b[1] - q[1], b[0] - q[0]); if (an > Math.PI / 2) an -= Math.PI; if (an < -Math.PI / 2) an += Math.PI; ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(an); put(textSprite(l.t, l.size, 600, dark ? '#d9c8c0' : '#5b4640', true), 0, 0); ctx.restore(); continue; }
-    if (l.ico) { const k = catSprite(l.ico, l.faint, l.big); if (l.t) { const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + k.h / 2 + s.h / 2 - 2); } put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 18, p: l.p }); continue; }
+    if (l.cl) { const k = countSprite(l.ico, l.cl.length); put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 22, cl: l.cl }); continue; }
+    if (l.ico) { const k = catSprite(l.ico, l.faint, l.big); if (l.t) { const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + k.h / 2 + s.h / 2 - 2); } put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 18, p: l.p, o: l.o }); continue; }
     const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + l.oy);
     if (l.p) hits.push({ x: q[0], y: q[1], r: 20, p: l.p });
   }
@@ -701,14 +710,18 @@ const BASE = [
   { id: 'meet', name: 'Встреча', many: 'Встречи', icon: 'meet', color: '#0f6e6a', geom: 'point', f: ['date', 'time', 'meet', 'link', 'contacts', 'floor'] },
   { id: 'note', name: 'Заметка', many: 'Заметки', icon: 'note', color: '#b86a00', geom: 'point', f: ['date'] },
   { id: 'event', name: 'Событие', many: 'События', icon: 'event', color: '#7a3fb0', geom: 'point', f: ['date', 'time'] },
-  { id: 'door', name: 'Вход', many: 'Входы', icon: 'door', color: '#19794f', geom: 'point', f: ['access'] },
-  { id: 'gate', name: 'Въезд', many: 'Въезды', icon: 'gate', color: '#0b7685', geom: 'point', f: ['access'] },
+  { id: 'door', name: 'Вход', many: 'Входы', icon: 'door', color: '#19794f', geom: 'point', f: ['access', 'walk'] },
+  { id: 'gate', name: 'Въезд', many: 'Въезды', icon: 'drive', color: '#0b7685', geom: 'point', f: ['access', 'walk'] },
   { id: 'parking', name: 'Парковка', many: 'Парковки', icon: 'parking', color: '#3a49c4', geom: 'point', f: ['access', 'places'] },
-  { id: 'zone', name: 'Зона', many: 'Зоны', icon: 'zone', color: '#d14b1f', geom: 'poly', f: ['color'] },
+  { id: 'bar', name: 'Шлагбаум', many: 'Шлагбаумы', icon: 'gate', color: '#b3261e', geom: 'point', f: ['walk'] },
+  { id: 'fence', name: 'Забор, стена', many: 'Заборы', icon: 'fence', color: '#7a4a2a', geom: 'line', f: ['walk'] },
+  { id: 'pass', name: 'Проход, арка', many: 'Проходы', icon: 'arch', color: '#19794f', geom: 'line', f: [] },
+  { id: 'zone', name: 'Зона', many: 'Зоны', icon: 'zone', color: '#d14b1f', geom: 'poly', f: ['color', 'walk'] },
   { id: 'route', name: 'Маршрут', many: 'Маршруты', icon: 'route', color: '#c2187a', geom: 'line', f: ['color'] }];
 const COLORS = ['#a3243b', '#d14b1f', '#b86a00', '#5d7a12', '#19794f', '#0b7685', '#1d5fbf', '#3a49c4', '#7a3fb0', '#c2187a', '#5c5350'];
 const ICONS = ['star', 'flag', 'key', 'alert', 'home', 'car', 'tree', 'box', 'bolt', 'wifi', 'org', 'pin'];
 const allTypes = () => [...BASE, ...S.types];
+const blocks = o => (o.walk || (o.type === 'fence' ? 'no' : 'yes')) === 'no';                        // мешает ли объект пешеходу
 const typeById = id => allTypes().find(t => t.id === id);
 const typeOf = o => allTypes().find(t => t.id === o.type) || { id: o.type, name: 'Объект', many: 'Объекты', icon: 'pin', color: '#5c5350', geom: o.g ? 'line' : 'point', f: [] };
 const colorOf = o => o.color || typeOf(o).color;
@@ -727,7 +740,7 @@ function place(o) {                                                  // экра
 const plain = o => { const { xy, pts, z, addP, delP, b, cg, face, at, fl, ...r } = o; return r; };
 const pass = o => (!S.only.size || S.only.has(o.type)) && (!S.tags.size || (o.tags || []).some(t => S.tags.has(t))) && (!S.photo || o.ph > 0) && (!S.contact || (o.contacts || []).length > 0);
 const filtering = () => S.only.size || S.tags.size || S.photo || S.contact;
-const visible = () => S.cat ? S.objs.filter(o => o.type === 'org' && o.cg === S.cat) : S.set.mine ? S.objs.filter(pass) : [];
+const visible = () => S.cat ? S.objs.filter(o => UI.sel === o.id) : S.set.mine ? S.objs.filter(pass) : [];
 const byId = id => S.objs.find(o => o.id === id), orgOf = o => o.org ? byId(o.org) : null, camsOf = o => S.objs.filter(c => c.type === 'camera' && c.org === o.id), meetsOf = o => S.objs.filter(c => c.type === 'meet' && c.org === o.id);
 const callList = o => { const g = orgOf(o), l = (o.contacts || []).map(c => ({ ...c })); if (g) { const cs = (g.contacts || []).filter(c => !o.con || c.id === o.con); l.push(...cs.map(c => ({ ...c, org: g.title }))); if (g.phone && !(o.con && cs.length)) l.push({ n: g.title, r: 'Телефон организации', p: g.phone }); } return l; };
 const hay = o => { const g = orgOf(o); return [o.title, typeOf(o).name, o.desc, o.addr, o.cat, o.phone, o.email, o.site, o.owner, g && g.title, ...(o.tags || []), ...[...(o.contacts || []), ...(g && g.contacts || [])].flatMap(c => [c.n, c.r, c.p])].filter(Boolean).join(' ').toLowerCase(); };
@@ -774,8 +787,9 @@ let act = {};                                                        // обра
 const run = e => { const b = e.target.closest('[data-a]'); if (b) { const f = act[b.dataset.a] || ACT[b.dataset.a]; if (f) f(b.dataset.v, b); } };
 document.addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.map) chrome(); });   // новый день: пересчитать срочные
-function open(title, html, buttons, handlers, cls = '') { act = handlers || {}; UI.inCat = false; UI.onMe = null; UI.onInput = null; $('#sheet h2').textContent = title; body.innerHTML = html; foot.innerHTML = buttons || ''; body.scrollTop = 0; sheet.className = 'on ' + cls; $('#bar').hidden = true; }
-function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); $('#bar').hidden = false; act = {}; UI.onInput = null; UI.build = null; UI.inCat = false; UI.onMe = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0); }
+const bars = () => { const s = sheet.classList.contains('on'); $('#bar').hidden = s || !!UI.nav || !!UI.draw; $('#nav').hidden = s || !UI.nav || !!UI.draw; };
+function open(title, html, buttons, handlers, cls = '') { act = handlers || {}; UI.inCat = false; UI.onMe = null; UI.onInput = null; $('#sheet h2').textContent = title; body.innerHTML = html; foot.innerHTML = buttons || ''; body.scrollTop = 0; sheet.className = 'on ' + cls; bars(); }
+function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); bars(); act = {}; UI.onInput = null; UI.build = null; UI.inCat = false; UI.onMe = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0); }
 body.addEventListener('input', e => UI.onInput && UI.onInput(e)); body.addEventListener('change', e => UI.onInput && UI.onInput(e));
 { const h = $('#sheet header'); let y0 = null; h.addEventListener('pointerdown', e => { if (!e.target.closest('button')) { y0 = e.clientY; h.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; } }); h.addEventListener('pointermove', e => { if (y0 != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; }); const end = e => { if (y0 == null) return; const d = e.clientY - y0; y0 = null; sheet.style.transition = sheet.style.transform = ''; if (d > 90) ACT.close(); }; h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end); }
 let tt; const toast = s => { const t = $('#toast'); t.textContent = s; t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => t.className = '', 2800); };
@@ -801,9 +815,9 @@ const ACT = {
   tilt() { const f = C.p < .3; fly({ p: f ? .95 : 0 }, 500); },
   north() { fly({ b: 0 }, 450); },
   me() {
-    if (UI.watch) { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; UI.me = null; return chrome(); }
+    if (UI.watch && !(UI.nav && !UI.nav.from)) { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; UI.me = null; return chrome(); }
     if (!navigator.geolocation) return toast('Геолокация недоступна'); let first = true;
-    UI.watch = navigator.geolocation.watchPosition(p => { const [x, y] = toXY(p.coords.latitude, p.coords.longitude); UI.me = [x, y, p.coords.accuracy]; dirty = true; if (first) { first = false; if (!inArea(x, y)) toast('Вы за пределами карты'); else if (!UI.onMe) fly({ x, y, d: Math.min(C.d, 700) }); } if (UI.onMe) UI.onMe(); }, e => { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; chrome(); toast(e.code === 1 ? 'Разрешите доступ к геопозиции в Настройках iPhone' : 'Не удалось определить место'); }, { enableHighAccuracy: true, maximumAge: 5000 }); chrome();
+    UI.watch = navigator.geolocation.watchPosition(p => { const [x, y] = toXY(p.coords.latitude, p.coords.longitude); UI.me = [x, y, p.coords.accuracy]; dirty = true; if (UI.nav) navMove(); if (first) { first = false; if (!inArea(x, y)) toast('Вы за пределами карты'); else if (!UI.onMe && !UI.nav) fly({ x, y, d: Math.min(C.d, 700) }); } if (UI.onMe) UI.onMe(); }, e => { if (e.code !== 1) { if (!UI.me) toast('Пока не удаётся определить место. Выйдите на открытое пространство.'); return; } navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; UI.me = null; chrome(); if (UI.nav && !UI.nav.from) navAsk(true); toast(e.code === 1 ? 'Разрешите доступ к геопозиции в Настройках iPhone' : 'Не удалось определить место'); }, { enableHighAccuracy: true, maximumAge: 5000 }); chrome();
   },
   list(v) { showList(v === 'focus'); }, add() { pickType(); }, more() { showMore(); },
   obj(id) { const o = S.objs.find(o => o.id === id); if (o) showObj(o, true); },
@@ -815,6 +829,7 @@ UI.tap = (x, y) => {
   if (UI.draw) { if (UI.draw.geom === 'point') { const h = spot(x, y); if (h) fly({ x: C.x + h.x - (groundAt(W / 2, H / 2) || [C.x])[0], y: C.y + h.y - (groundAt(W / 2, H / 2) || [0, C.y])[1] }, 250); return; } const g = groundAt(x, y); if (g) addPt(g); return; }
   if (UI.draft) return;
   let best = null, bd = 1e9; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r && d < bd) { bd = d; best = h; } }
+  if (best && best.cl) { const l = best.cl, a = l.map(e => [e.x, e.y]), sp = Math.max(...a.map(p => Math.hypot(p[0] - a[0][0], p[1] - a[0][1]))); if (sp < 25 || C.d < 160) return showGroup(l); return fly({ x: a.reduce((s, p) => s + p[0], 0) / a.length, y: a.reduce((s, p) => s + p[1], 0) / a.length, d: clamp(sp * 3, 120, C.d * .5) }, 500); }
   if (best) return best.o ? showObj(best.o) : showPoi(best.p);
   const b = pickBuilding(x, y); if (b) return showBuilding(b.b, b);
   const g = groundAt(x, y); if (g) { const px = g[2] * 2 * TAN / H * 14; for (const o of visible()) { if (!o.pts) continue; if (typeOf(o).geom === 'poly' ? inRing(o.pts, g[0], g[1]) : o.pts.some((v, i) => i % 2 === 0 && i + 3 < o.pts.length && segDist(g[0], g[1], v, o.pts[i + 1], o.pts[i + 2], o.pts[i + 3]) < px)) return showObj(o); } }
@@ -847,18 +862,20 @@ function results() {
     let st = S.map.streets.map((s, i) => [s, i]).filter(([s]) => ok(s.q)), bs = [], ps = [];
     S.map.b.forEach((b, i) => { if (!b.of && (b.n || b.a) && ok(b.q + ' ' + b.a.toLowerCase())) bs.push([b, i]); }); S.map.p.forEach((p, i) => { if (!p.own && ok(p.q + ' ' + (p.a || '').toLowerCase())) ps.push([p, i]); });
     st = rank(st, s => s.n, 6); bs = rank(bs, b => b.a && ok(b.a.toLowerCase()) ? b.a : b.n || b.a, 25); ps = rank(ps, p => p.n, 25);
-    if (st.length + bs.length + ps.length) h += '<h3>На карте</h3>' + st.map(([s, i]) => li('st', i, gi('street'), s.n, 'Улица')).join('') + bs.map(([b, i]) => li('b', i, gi('org'), b.n || b.a, b.n ? b.a || 'Здание' : 'Здание')).join('') + ps.map(([p, i]) => li('p', i, gi('pin'), p.n, [p.k || POI[p.c], p.a].filter(Boolean).join(' · '))).join('');
+    if (st.length + bs.length + ps.length) h += '<h3>На карте</h3>' + st.map(([s, i]) => li('st', i, gi('street'), s.n, 'Улица')).join('') + bs.map(([b, i]) => li('b', i, gi('org'), b.n || b.a, b.n ? b.a || 'Здание' : 'Здание')).join('') + ps.map(([p, i]) => li('p', i, gi('pin'), p.n, [p.o ? '' : p.k || POI[p.c], p.a].filter(Boolean).join(' · '))).join('');
   }
   if (!h) h = w.length || filtering() ? '<p class="m">Ничего не нашлось. Проверьте написание или сбросьте фильтр.</p>' : `<p class="m">Здесь появятся ваши организации, камеры и заметки. Нажмите «Добавить» или удерживайте палец на нужном месте карты.</p><button class="btn p" data-a="add">${ic('plus')}Добавить объект</button>`;
   $('#res').innerHTML = h;
 }
 /* Поиск по критериям: категория, открыто сейчас, есть телефон, ближе ко мне */
-const catList = id => [...S.objs.filter(o => o.type === 'org' && o.cg === id).map(o => ({ o, n: o.title || 'Без названия', k: o.cat, a: o.addr, f: o.fl, ph: o.phone, hr: o.hours, x: o.xy[0], y: o.xy[1] })), ...S.map.p.map((p, i) => ({ p, i, n: p.n, k: p.k, a: p.a, f: p.fl, ph: p.ph, hr: p.hr, x: p.x, y: p.y })).filter(e => !e.p.s && !e.p.own && e.p.g === id)];
+const catList = id => [...S.objs.filter(o => o.type === 'org' && o.cg === id).map(o => ({ o, n: o.title || 'Без названия', k: o.cat, a: o.addr, f: o.fl, ph: o.phone, hr: o.hours, x: o.xy[0], y: o.xy[1] })), ...S.map.p.map((p, i) => ({ p, i, n: p.n, k: p.k, a: p.a, f: p.fl, ph: p.ph, hr: p.hr, x: p.x, y: p.y })).filter(e => !e.p.s && !e.p.own && !e.p.o && e.p.g === id)], catShown = () => { const f = S.cf, k = [S.cat, f.open, f.phone, S.map.date, S.objs.length, FV, Math.floor(Date.now() / 6e4), UI.cv].join(); if (catShown.k !== k) { catShown.k = k; catShown.l = catList(S.cat).filter(e => (!f.open || (openNow(e.hr) || {}).on) && (!f.phone || e.ph)); } return catShown.l; };
+const catRow = (e, c, me) => `<button class="li" data-a="ci" data-v="${e.o ? 'o' + esc(e.o.id) : 'p' + e.i}"><span class="ico" style="background:${c.c}">${ic(c.i, 22)}</span><span><b>${esc(e.n)}</b><span class="m s">${esc([me && meters(e.d), e.k !== e.n && e.k, e.f != null && 'этаж ' + e.f, e.a].filter(Boolean).join(' · '))}</span>${e.hr && openLabel(e.hr) ? `<span class="s ${openNow(e.hr).on ? 'ok' : 'm'}">${esc(openLabel(e.hr))}</span>` : ''}</span></button>`, catGo = v => { if (v[0] === 'o') showObj(byId(v.slice(1)), true); else showPoi(S.map.p[+v.slice(1)], true); };
+function showGroup(l) { const c = CAT[S.cat]; UI.list = false; UI.sel = null; highlight(null); open(c.n + ' здесь: ' + l.length, l.map(e => catRow(e, c)).join(''), '', { ci: catGo }, 'half'); }
 function showCat(id) {
   const c = CAT[id]; if (!c) return; if (S.cat !== id) S.cf = {}; UI.list = false; UI.sel = null; highlight(null); S.cat = id; const all = catList(id), f = S.cf; let l = all.filter(e => (!f.open || (openNow(e.hr) || {}).on) && (!f.phone || e.ph)); const me = f.near && UI.me; for (const e of l) e.d = me ? Math.hypot(e.x - me[0], e.y - me[1]) : 0;
   l.sort((a, b) => me ? a.d - b.d : a.n.localeCompare(b.n, 'ru', { numeric: true })); const chip = (k, t) => `<button class="chip${f[k] ? ' on' : ''}" data-a="cf" data-v="${k}" aria-pressed="${!!f[k]}">${t}</button>`, noH = all.filter(e => !e.hr).length;
-  open(c.n, `<div class="chips">${chip('open', 'Открыто сейчас')}${chip('phone', 'Есть телефон')}${chip('near', 'Ближе ко мне')}</div>${f.near && !me ? '<p class="m s">Определяю, где вы…</p>' : ''}<p class="m s">${l.length === all.length ? 'Найдено: ' + all.length : `Подходит ${l.length} из ${all.length}`}${f.open && noH ? `. Ещё у ${noH} часы работы неизвестны` : ''}</p>${l.slice(0, 300).map(e => `<button class="li" data-a="ci" data-v="${e.o ? 'o' + esc(e.o.id) : 'p' + e.i}"><span class="ico" style="background:${c.c}">${ic(c.i, 22)}</span><span><b>${esc(e.n)}</b><span class="m s">${esc([me && meters(e.d), e.k !== e.n && e.k, e.f != null && 'этаж ' + e.f, e.a].filter(Boolean).join(' · '))}</span>${e.hr && openLabel(e.hr) ? `<span class="s ${openNow(e.hr).on ? 'ok' : 'm'}">${esc(openLabel(e.hr))}</span>` : ''}</span></button>`).join('') || '<p class="m">По этим условиям ничего нет. Уберите один из фильтров.</p>'}`, '', {
-    ci: v => { if (v[0] === 'o') showObj(byId(v.slice(1)), true); else showPoi(S.map.p[+v.slice(1)], true); },
+  open(c.n, `<div class="chips">${chip('open', 'Открыто сейчас')}${chip('phone', 'Есть телефон')}${chip('near', 'Ближе ко мне')}</div>${f.near && !me ? '<p class="m s">Определяю, где вы…</p>' : ''}<p class="m s">${l.length === all.length ? 'Найдено: ' + all.length : `Подходит ${l.length} из ${all.length}`} на вашем участке${f.open && noH ? `. Ещё у ${noH} часы работы неизвестны` : ''}</p>${l.slice(0, 300).map(e => catRow(e, c, me)).join('') || '<p class="m">По этим условиям ничего нет. Уберите один из фильтров.</p>'}`, '', {
+    ci: catGo,
     cf: k => { f[k] = !f[k]; if (k === 'near' && f.near && !UI.me && !UI.watch) ACT.me(); showCat(id); }
   }, 'half');
   UI.inCat = true; if (f.near && !UI.me) UI.onMe = () => { UI.onMe = null; if (UI.inCat && S.cat === id) showCat(id); }; refresh();
@@ -869,15 +886,16 @@ const POI = { m: 'Станция', a: 'Место', s: 'Магазин', t: 'Д�
 const telLinks = v => splitTel(v).map(p => `<a href="tel:${esc(p.replace(/[^\d+*#]/g, ''))}">${esc(p)}</a>`).join('<br>') || esc(v);
 const siteLink = v => `<a href="${esc(/^https?:\/\//i.test(v) ? v : 'https://' + v)}" target="_blank" rel="noopener">${esc(String(v).replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a>`;
 const hoursHtml = v => { const l = openLabel(v), n = openNow(v); return (l ? `<b class="${n.on ? 'ok' : 'm'}">${l}</b><br>` : '') + esc(hoursText(v)); };
+const goBtn = `<button class="btn p" style="width:100%;margin:4px 0 12px" data-a="nav">${ic('walk', 20)}Как дойти</button>`;
 const callRow = c => { const p = splitTel(c.p)[0] || c.p; return `<div class="li call"><span><b>${esc(c.n || c.r)}</b><span class="m s">${esc([c.n && c.r, c.org].filter(Boolean).join(' · '))}</span></span>${p ? `<a class="btn p" href="tel:${esc(p.replace(/[^\d+*#]/g, ''))}" aria-label="Позвонить: ${esc(c.n || c.r)}">${ic('phone', 20)}${esc(p)}</a>` : '<span class="m s">нет номера</span>'}</div>`; };
 const findLink = (n, a) => `<a class="btn w" style="margin:6px 0 10px;width:100%" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([n, a, 'Ереван телефон часы работы'].filter(Boolean).join(' '))}">${ic('search', 20)}Найти в интернете</a>`;
 const floorPick = (b, cur) => { const n = Math.min(40, Math.max(floorsOf(b) + (b.e && !S.floors[b.id] ? 3 : 0), cur || 0)); return `<span class="lab">${cur == null ? 'Этаж не указан. Выберите:' : 'Этаж'}</span><div class="chips fl">${[-1, ...Array.from({ length: n }, (_, i) => i + 1)].map(i => `<button class="chip${i === cur ? ' on' : ''}" data-a="fl" data-v="${i}" aria-pressed="${i === cur}" aria-label="Этаж ${i}">${i}</button>`).join('')}</div>`; };
 const showChip = () => { const c = body.querySelector('.fl .on'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 120; };
-const look = e => e && e.face ? { b: Math.atan2(-e.face.nx, -e.face.ny), p: Math.max(C.p, 1) } : {};                                  // повернуть карту к нужному фасаду
+const look = e => e && e.face && C.p > .3 && e.face.nx * Math.sin(C.b) + e.face.ny * Math.cos(C.b) > -.25 ? { b: Math.atan2(-e.face.nx, -e.face.ny) } : {};                                  // повернуть карту к нужному фасаду
 async function showObj(o, go) {
   UI.list = false; const t = typeOf(o); UI.sel = o.id; highlight(o.type === 'org' || o.type === 'meet' ? o.b : null, o.fl);
   const rows = []; const r = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
-  r('Вид', esc(o.cat)); r('Адрес', esc(o.addr)); if (!o.b || o.type !== 'org') r('Этаж', esc(o.floor)); r('Телефон', o.phone && telLinks(o.phone)); r('Часы', o.hours && hoursHtml(o.hours)); r('Сайт', o.site && siteLink(o.site)); r('Почта', o.email && `<a href="mailto:${esc(o.email)}">${esc(o.email)}</a>`); r('Дата', o.date && (o.type === 'meet' ? wday(o.date) + ', ' : '') + day(o.date) + (o.time ? ', ' + esc(o.time) + (o.type === 'meet' ? '–' + hhmm(endOf(o)) : '') : '')); if (o.type === 'meet') { r('Статус', MST[o.st || 'plan']); const g = orgOf(o); r('Организация', g && `<button class="lnk" data-a="obj" data-v="${esc(g.id)}">${esc(g.title || 'Без названия')}</button>`); } r('Доступ', esc(o.access)); r('Мест', esc(o.places));
+  r('Вид', esc(o.cat)); r('Адрес', esc(o.addr)); if (!o.b || o.type !== 'org') r('Этаж', esc(o.floor)); r('Телефон', o.phone && telLinks(o.phone)); r('Часы', o.hours && hoursHtml(o.hours)); r('Сайт', o.site && siteLink(o.site)); r('Почта', o.email && `<a href="mailto:${esc(o.email)}">${esc(o.email)}</a>`); r('Дата', o.date && (o.type === 'meet' ? wday(o.date) + ', ' : '') + day(o.date) + (o.time ? ', ' + esc(o.time) + (o.type === 'meet' ? '–' + hhmm(endOf(o)) : '') : '')); if (o.type === 'meet') { r('Статус', MST[o.st || 'plan']); const g = orgOf(o); r('Организация', g && `<button class="lnk" data-a="obj" data-v="${esc(g.id)}">${esc(g.title || 'Без названия')}</button>`); } r('Доступ', esc(o.access)); if ((t.f || []).includes('walk') || o.walk) r('Пешеход', blocks(o) ? '<b class="bad">не пройдёт</b>, маршруты идут в обход' : 'пройдёт'); r('Мест', esc(o.places));
   const g = o.type === 'camera' && orgOf(o);
   if (o.type === 'camera') { r('Состояние', esc(o.status)); r('Обзор', `направление ${o.dir || 0}°, угол ${o.fov}°, до ${o.range} м`); if (S.set.vis !== false) { const v = camVis(o), nb = v.by.filter(b => b.a || b.n).map(b => b.n || b.a); r('Видно', `<b>${Math.round(v.share * 100)}%</b> сектора, ${Math.round(v.area).toLocaleString('ru')} м² земли${v.share < .995 && nb.length ? `<br><span class="m s">Закрывают: ${esc([...new Set(nb)].slice(0, 3).join('; '))}</span>` : ''}${v.inside ? '<br><span class="m s">Камера стоит в глубине здания, его стены не учтены. Передвиньте её к фасаду.</span>' : ''}`); }
     r('Высота', o.height && o.height + ' м'); r('Архив', o.keep && days(o.keep)); r('Владелец', esc(o.owner)); r('Организация', g && `<button class="lnk" data-a="obj" data-v="${esc(g.id)}">${esc(g.title || 'Без названия')}</button>`); }
@@ -887,15 +905,15 @@ async function showObj(o, go) {
   const cams = o.p && !/^(camera|org|meet)$/.test(o.type) ? S.objs.filter(c => c.type === 'camera') : []; if (cams.length) { const l = cams.filter(c => sees(c, ...o.xy)); who = '<h3>Камеры, которые видят это место</h3>' + (l.map(c => `<button class="li" data-a="ask" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">Запросить запись</span></span>${ic('right', 20)}</button>`).join('') || '<p class="m s">Ни одна из добавленных камер сюда не смотрит.</p>'); }
   if (o.type === 'org') { const cs = camsOf(o); who = '<h3>Руководитель и контакты</h3>' + (o.contacts || []).map(callRow).join('') + `<button class="btn" style="margin:10px 0 4px" data-a="con">${ic('plus', 20)}${(o.contacts || []).length ? 'Ещё контакт' : 'Добавить руководителя'}</button><h3>Камеры организации</h3>${cs.map(c => `<button class="li" data-a="obj" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">${esc([c.status, c.addr].filter(Boolean).join(' · '))}</span></span></button>`).join('')}<button class="btn" style="margin:10px 0 14px" data-a="cam">${ic('plus', 20)}Камера</button><h3>Встречи</h3>${meetsOf(o).sort(byTime).map(m => meetRow(m, true)).join('')}<button class="btn" style="margin:10px 0 14px" data-a="meet">${ic('plus', 20)}Назначить встречу</button>`; }
   if (o.type === 'meet') { const l = callList(o), added = o.cal && o.cal === calKey(o); who = '<h3>С кем</h3>' + (l.length ? l.map(callRow).join('') : '<p class="m s">Люди не указаны.</p>') + `<button class="btn" style="margin:10px 0 14px" data-a="con">${ic('plus', 20)}Человек</button><h3>Напоминание</h3><p class="${o.cal && !added ? 'bad' : 'm s'}">${added ? 'Передано в календарь iPhone. Проверьте, что запись там появилась.' : o.cal ? 'Встреча изменилась после добавления в календарь. Удалите там старую запись и добавьте новую.' : 'Чтобы iPhone напомнил о встрече, добавьте её в календарь.'}</p>${o.time ? `<button class="btn${added ? '' : ' p'}" style="width:100%;margin-bottom:14px" data-a="mcal">${ic('cal', 20)}${added ? 'Добавить ещё раз' : 'В календарь'}</button>` : '<p class="m s">Сначала укажите время.</p>'}<h3>Итог</h3><div class="chips">${Object.entries(MST).map(([k, n]) => `<button class="chip${k === (o.st || 'plan') ? ' on' : ''}" data-a="mst" data-v="${k}">${n}</button>`).join('')}</div>`; }
-  open(o.title || t.name, `<p class="m" style="display:flex;align-items:center;gap:8px"><i class="dot" style="background:${colorOf(o)}"></i>${esc(t.name)}</p>${o.type === 'camera' ? who : ''}${o.desc ? `<p class="txt">${esc(o.desc)}</p>` : ''}<dl>${rows.join('')}</dl>${o.type === 'org' && o.b ? floorPick(o.b, o.fl) : ''}${o.type === 'org' ? (o.phone && o.hours ? '' : findLink(o.title, o.addr)) + who : o.type === 'camera' ? '' : who}<div class="ph" id="ph"></div>`,
+  open(o.title || t.name, `<p class="m" style="display:flex;align-items:center;gap:8px"><i class="dot" style="background:${colorOf(o)}"></i>${esc(t.name)}</p>${o.type === 'camera' ? who : ''}${o.desc ? `<p class="txt">${esc(o.desc)}</p>` : ''}<dl>${rows.join('')}</dl>${goBtn}${o.type === 'org' && o.b ? floorPick(o.b, o.fl) : ''}${o.type === 'org' ? (o.phone && o.hours ? '' : findLink(o.title, o.addr)) + who : o.type === 'camera' ? '' : who}<div class="ph" id="ph"></div>`,
     `<button class="btn w" data-a="edit">Изменить</button><button class="btn" data-a="move" aria-label="Переместить">${ic('pin')}</button><button class="btn d" data-a="del" aria-label="Удалить">${ic('trash')}</button>`, {
     edit: () => form({ ...o, contacts: (o.contacts || []).map(c => ({ ...c })) }), move: () => { close(true); startDraw(t, o); }, con: () => contactForm(o), nreq: () => reqForm(o), ask: v => reqForm(byId(v), null, { date: o.date || iso(new Date()), a: o.time || '', x: o.title || '' }),
-    fl: async v => { const b = o.b; if (o.fl === +v) delete o.floor; else o.floor = v; if (await commit(o)) { if (b) reseat(b); showObj(o); showChip(); } }, meet: () => { close(true); create(typeById('meet'), { x: o.xy[0], y: o.xy[1], z: 0 }, { org: o.id, title: '' }); },
+    nav: () => navTo({ x: o.xy[0], y: o.xy[1], b: o.b || findAt(S.map.b, GRID, ...o.xy), n: o.title || t.name }), fl: async v => { const b = o.b; if (o.fl === +v) delete o.floor; else o.floor = v; if (await commit(o)) { if (b) reseat(b); showObj(o); showChip(); } }, meet: () => { close(true); create(typeById('meet'), { x: o.xy[0], y: o.xy[1], z: 0 }, { org: o.id, title: '' }); },
     mcal: () => meetCal([o]), mst: async v => { o.st = v; if (await commit(o)) showObj(o); },
     cam: () => { close(true); create(BASE[1], { x: o.xy[0], y: o.xy[1], z: 4 }, { org: o.id, title: 'Камера: ' + (o.title || 'организация') }); },
     del: async () => {
       const cs = o.type === 'org' ? camsOf(o) : []; if (!await ask('Удалить объект?', `«${o.title || t.name}» и его фото удалятся с телефона.${(o.reqs || []).length ? ` Удалится и журнал запросов по этой камере (${o.reqs.length}).` : ''}${cs.length ? ` Камеры (${cs.length}) останутся, но без связи с организацией.` : ''}`, 'Удалить')) return;
-      for (const c of o.type === 'org' ? [...cs, ...meetsOf(o)] : []) { delete c.org; delete c.con; await putObj(c); place(c); } for (const p of await photosOf(o.id)) await DB.run('photos', 'readwrite', s => s.delete(p.id)); await DB.run('objs', 'readwrite', s => s.delete(o.id)); S.objs = S.objs.filter(q => q !== o); linkOsm(); if (o.b) reseat(o.b); close(); refresh(); toast('Удалено');
+      for (const c of o.type === 'org' ? [...cs, ...meetsOf(o)] : []) { delete c.org; delete c.con; await putObj(c); place(c); } for (const p of await photosOf(o.id)) await DB.run('photos', 'readwrite', s => s.delete(p.id)); await DB.run('objs', 'readwrite', s => s.delete(o.id)); S.objs = S.objs.filter(q => q !== o); linkOsm(); navDirty(); if (o.b) reseat(o.b); close(); refresh(); toast('Удалено');
     },
     pic: v => viewPhoto(v)
   }, 'half');
@@ -967,43 +985,152 @@ const MST = { plan: 'Запланирована', done: 'Состоялась', 
 const mins = t => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); }, endOf = o => mins(o.time) + (o.dur || 60), wday = d => ['Вс', ...DR_.slice(0, 6)][new Date(d + 'T00:00:00Z').getUTCDay()], byTime = (a, b) => ((a.date || '') + (a.time || '99')).localeCompare((b.date || '') + (b.time || '99'));
 const calKey = o => [o.date, o.time, o.dur, o.rem, o.title, o.addr].join('|'), meetName = o => o.title || (orgOf(o) ? 'Встреча: ' + orgOf(o).title : 'Встреча');
 const meetRow = (o, d) => { const g = orgOf(o); return `<button class="li" data-a="obj" data-v="${esc(o.id)}"><span class="tm">${esc(o.time || '—')}</span><span><b${o.st === 'cancel' ? ' style="text-decoration:line-through"' : ''}>${esc(meetName(o))}</b><span class="m s">${esc([d && o.date && day(o.date), g && o.title && g.title, o.addr, o.st && o.st !== 'plan' && MST[o.st]].filter(Boolean).join(' · '))}</span></span>${ic('right', 20)}</button>`; };
+/* Команда в приложении Apple «Команды» получает встречу словарём и сама создаёт запись в календаре */
+const SC = 'Кентрон', iso4 = d => new Date(+d + 144e5).toISOString().slice(0, 19) + '+04:00';
+const scUrl = e => 'shortcuts://run-shortcut?name=' + encodeURIComponent(SC) + '&input=text&text=' + encodeURIComponent(JSON.stringify({ 'Название': e.title, 'Начало': iso4(e.from), 'Конец': iso4(e.to), 'Место': e.loc || '', 'Заметки': e.text || '' }));
+const meetEv = o => { const from = evn(o.date, o.time), g = orgOf(o), cl = callList(o).map(c => [c.n, c.r, c.p].filter(Boolean).join(', ')).join('\n'); return { id: o.id, from, to: new Date(+from + (o.dur || 60) * 6e4), title: meetName(o), loc: [g && g.title, o.addr, o.fl != null && 'этаж ' + o.fl].filter(Boolean).join(', '), text: [o.desc, cl].filter(Boolean).join('\n'), rem: o.rem ?? 30 }; };
+const scRun = async o => { const u = scUrl(meetEv(o)); o.cal = calKey(o); await commit(o); location.href = u; };
+function showCal() {
+  UI.list = false; const st = (n, h) => `<div class="step"><b>${n}</b><div>${h}</div></div>`, k = x => `<b>${x}</b>`, test = scUrl({ title: 'Проверка Кентрон 3D', from: new Date(Math.ceil(Date.now() / 36e5) * 36e5 + 864e5), to: new Date(Math.ceil(Date.now() / 36e5) * 36e5 + 882e5), loc: 'Ереван', text: 'Эту запись можно удалить' });
+  open('Встречи сразу в календарь', `<p>Нужно один раз создать команду. После этого каждая новая встреча сама попадёт в календарь, Safari не понадобится.</p>
+    ${st(1, `Откройте приложение Apple ${k('«Команды»')} (или «Быстрые команды»), нажмите «+». Назовите команду точно ${k(SC)}.`)}
+    ${st(2, `Нажмите «Добавить действие», в поиске введите ${k('словарь')} и выберите действие, которое получает словарь из входных данных. В его поле поставьте переменную ${k('«Входные данные команды»')}.`)}
+    ${st(3, `Найдите по слову ${k('событие')} действие «Добавить новое событие». Для каждого поля вставьте переменную ${k('«Словарь»')}, нажмите на неё и впишите ключ:<br>название → ${k('Название')}<br>дата начала → ${k('Начало')}<br>дата окончания → ${k('Конец')}<br>место → ${k('Место')}<br>заметки → ${k('Заметки')}`)}
+    ${st(4, `В том же действии выберите свой календарь и оповещение, например за 30 минут. Через команду оно одинаковое для всех встреч.`)}
+    ${st(5, `Чтобы возвращаться сюда: добавьте действие ${k('«Открыть URL»')} с адресом<br><span class="txt">webapp://${esc(location.host + location.pathname.replace(/[^/]*$/, ''))}</span><br>Если вместо приложения откроется что-то другое, просто удалите это действие.`)}
+    ${st(6, `Нажмите «Проверить». Завтра в календаре должна появиться запись «Проверка Кентрон 3D». При первом запуске разрешите доступ к календарю.`)}
+    <p class="m s">Записи в календаре не шифруются. Если изменить или удалить встречу здесь, старую запись в календаре нужно убрать вручную.</p>`, `<a class="btn w" href="${esc(test)}">Проверить</a><button class="btn p w" data-a="on">${S.set.sc ? 'Выключить' : 'Включить'}</button>`, { on: () => { S.set.sc = !S.set.sc; saveSet(); toast(S.set.sc ? 'Новые встречи пойдут сразу в календарь' : 'Отправка через команду выключена'); showMore(); } }, 'tall');
+}
 function meetCal(l) {
-  const ev = l.map(o => { const from = evn(o.date, o.time), g = orgOf(o), cl = callList(o).map(c => [c.n, c.r, c.p].filter(Boolean).join(', ')).join('\n'); return { id: o.id, from, to: new Date(+from + (o.dur || 60) * 6e4), title: meetName(o), loc: [g && g.title, o.addr, o.fl != null && 'этаж ' + o.fl].filter(Boolean).join(', '), text: [o.desc, cl].filter(Boolean).join('\n'), rem: o.rem ?? 30 }; });
+  if (S.set.sc && l.length === 1) return scRun(l[0]).then(() => { if (UI.sel === l[0].id) showObj(l[0]); });
+  const ev = l.map(meetEv);
   toCal(icsFile(ev), l.length > 1 ? 'vstrechi.ics' : 'vstrecha.ics', async () => { for (const o of l) { o.cal = calKey(o); await commit(o); } if (UI.sel === l[0].id && l.length === 1) showObj(l[0]); });
 }
-/* Пешеходный путь по улицам карты */
-let WG = null;
-function walkGraph() {
-  if (WG && WG.m === S.map) return WG; const id = new Map(), P = [], A = [], sg = [], N = (x, y) => { const k = x + ',' + y; let i = id.get(k); if (i === undefined) { id.set(k, i = P.length); P.push([x, y]); A.push([]); } return i; };
-  for (const r of S.map.r) if (r.c < 6) for (let i = 2; i < r.p.length; i += 2) { const a = N(r.p[i - 2], r.p[i - 1]), b = N(r.p[i], r.p[i + 1]), d = Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]); if (a === b) continue; A[a].push(b, d); A[b].push(a, d); sg.push(a, b); }
-  return WG = { m: S.map, P, A, sg };
+/* ── Пешая навигация. Город переводится в клетки 1,5 м: дома, вода и заборы закрыты, у остального своя цена шага.
+   Путь ищется по свободной земле, а не только по нарисованным дорожкам, поэтому идёт и через дворы. ── */
+const N_B = 255, N_F = 254, N_O = 251, N_PASS = 13;                      // дом, забор, моя преграда; 13 — арка или переход под землёй
+let NG = null, NVER = 0;
+const navDirty = () => { NVER++; NG = null; if (UI.nav && UI.nav.r) setTimeout(() => UI.nav && navCalc(), 0); };
+function fenceGaps() {                                               // где дорожки пересекают заборы
+  const M = S.map; if (M.gaps) return M.gaps; const g = new Map(), Q = 40, out = [], K = (a, b, f) => { for (let i = Math.floor(Math.min(a[0], b[0]) / Q); i <= Math.floor(Math.max(a[0], b[0]) / Q); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / Q); j <= Math.floor(Math.max(a[1], b[1]) / Q); j++) f(i + ':' + j); };
+  for (const r of M.r) if (!r.f && r.c < 6) for (let i = 2; i < r.p.length; i += 2) { const e = [[r.p[i - 2], r.p[i - 1]], [r.p[i], r.p[i + 1]]]; K(e[0], e[1], k => { let l = g.get(k); if (!l) g.set(k, l = []); l.push(e); }); }
+  for (const f of M.f || []) for (let i = 2; i < f.length; i += 2) { const a = [f[i - 2], f[i - 1]], b = [f[i], f[i + 1]], vx = b[0] - a[0], vy = b[1] - a[1], seen = new Set(); K(a, b, k => { for (const e of g.get(k) || []) { if (seen.has(e)) continue; seen.add(e); const wx = e[1][0] - e[0][0], wy = e[1][1] - e[0][1], q = vx * wy - vy * wx; if (Math.abs(q) < 1e-6) continue; const px = e[0][0] - a[0], py = e[0][1] - a[1], t = (px * wy - py * wx) / q, u = (px * vy - py * vx) / q; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) out.push([a[0] + vx * t, a[1] + vy * t]); } }); }
+  Object.defineProperty(M, 'gaps', { value: out }); return out;
 }
-function walk(a, b) {
-  a = a.slice(0, 2); b = b.slice(0, 2);
-  const { P, A, sg } = walkGraph(), dir = Math.hypot(a[0] - b[0], a[1] - b[1]), plan = { d: dir * 1.3, pts: [...a, ...b], rough: true }; if (dir < 15) return { d: dir, pts: [...a, ...b] };
-  const snap = p => { let e = null; for (let i = 0; i < sg.length; i += 2) { const u = P[sg[i]], v = P[sg[i + 1]], dx = v[0] - u[0], dy = v[1] - u[1], L = dx * dx + dy * dy, k = clamp(((p[0] - u[0]) * dx + (p[1] - u[1]) * dy) / L, 0, 1), x = u[0] + dx * k, y = u[1] + dy * k, d = Math.hypot(p[0] - x, p[1] - y); if (!e || d < e.d) e = { d, x, y, i: sg[i], j: sg[i + 1] }; } return e; };
-  const s = snap(a), t = snap(b); if (!s || !t || s.d > 200 || t.d > 200) return plan; const end = (e, i) => Math.hypot(P[i][0] - e.x, P[i][1] - e.y);
-  if ((s.i === t.i && s.j === t.j)) { const m = Math.hypot(s.x - t.x, s.y - t.y); return { d: s.d + m + t.d, pts: [...a, s.x, s.y, t.x, t.y, ...b] }; }
-  const D = new Float64Array(P.length).fill(Infinity), from = new Int32Array(P.length).fill(-1), H = [], push = (d, i) => { let k = H.length; H.push([d, i]); while (k) { const q = (k - 1) >> 1; if (H[q][0] <= H[k][0]) break; [H[q], H[k]] = [H[k], H[q]]; k = q; } }, pop = () => { const r = H[0], l = H.pop(); if (H.length) { H[0] = l; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[k][0] <= H[c][0]) break; [H[c], H[k]] = [H[k], H[c]]; k = c; } } return r; };
-  for (const i of [s.i, s.j]) { const d = end(s, i); if (d < D[i]) { D[i] = d; push(d, i); } } let best = Infinity, bi = -1;
-  while (H.length) { const [d, i] = pop(); if (d > D[i]) continue; if (d >= best) break; if (i === t.i || i === t.j) { const e = d + end(t, i); if (e < best) { best = e; bi = i; } } const l = A[i]; for (let k = 0; k < l.length; k += 2) { const n = d + l[k + 1]; if (n < D[l[k]]) { D[l[k]] = n; from[l[k]] = i; push(n, l[k]); } } }
-  if (bi < 0) return plan; const r = []; for (let i = bi; i >= 0; i = from[i]) r.push(P[i]); return { d: s.d + best + t.d, pts: [...a, s.x, s.y, ...r.reverse().flat(), t.x, t.y, ...b] };
+function navGrid(x0, y0, x1, y1, yard) {
+  if (NG && NG.v === NVER && NG.yard === yard && NG.x0 <= x0 && NG.y0 <= y0 && NG.x1 >= x1 && NG.y1 >= y1) return NG;
+  let s = 1.5; while ((x1 - x0) * (y1 - y0) / (s * s) > 5e6) s += .25; const w = Math.ceil((x1 - x0) / s), h = Math.ceil((y1 - y0) / s), c = new Uint8Array(w * h).fill(yard ? 14 : 45), M = S.map;
+  const out = r => { let a = 1e9, b = 1e9, d = -1e9, e = -1e9; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); d = Math.max(d, r[i]); b = Math.min(b, r[i + 1]); e = Math.max(e, r[i + 1]); } return d < x0 - 20 || a > x1 + 20 || e < y0 - 20 || b > y1 + 20; };
+  const poly = (rs, v) => { if (out(rs[0])) return; let lo = 1e9, hi = -1e9; for (let i = 1; i < rs[0].length; i += 2) { lo = Math.min(lo, rs[0][i]); hi = Math.max(hi, rs[0][i]); }
+    for (let j = Math.max(0, Math.floor((lo - y0) / s)); j <= Math.min(h - 1, Math.floor((hi - y0) / s)); j++) { const y = y0 + (j + .5) * s, X = []; for (const r of rs) for (let i = 0, n = r.length, k = n - 2; i < n; k = i, i += 2) if ((r[i + 1] > y) !== (r[k + 1] > y)) X.push(r[i] + (y - r[i + 1]) * (r[k] - r[i]) / (r[k + 1] - r[i + 1])); X.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < X.length; i += 2) { const a = Math.max(0, Math.ceil((X[i] - x0) / s - .5)), b = Math.min(w - 1, Math.floor((X[i + 1] - x0) / s - .5)); if (b >= a) c.fill(v, j * w + a, j * w + b + 1); } } };
+  const seg = (ax, ay, bx, by, hw, f) => { const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - hw - x0) / s)), i1 = Math.min(w - 1, Math.floor((Math.max(ax, bx) + hw - x0) / s)), j0 = Math.max(0, Math.floor((Math.min(ay, by) - hw - y0) / s)), j1 = Math.min(h - 1, Math.floor((Math.max(ay, by) + hw - y0) / s)); if (i1 - i0 > 24 && j1 - j0 > 24) { const mx = (ax + bx) / 2, my = (ay + by) / 2; seg(ax, ay, mx, my, hw, f); seg(mx, my, bx, by, hw, f); return; } for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (segDist(x0 + (i + .5) * s, y0 + (j + .5) * s, ax, ay, bx, by) <= hw) f(j * w + i); };
+  const line = (p, hw, f, wide = .75) => { if (!out(p)) for (let i = 2; i < p.length; i += 2) seg(p[i - 2], p[i - 1], p[i], p[i + 1], Math.max(hw, s * wide), f); }, set = v => k => { c[k] = v; }, dot = (x, y, r, f) => seg(x, y, x, y, Math.max(r, s * .75), f);
+  for (const g of M.g) poly(g.r, g.k === 3 ? N_B : g.k === 4 ? 11 : g.k === 2 ? 22 : g.k === 1 ? 20 : yard ? 16 : 22);
+  const R = M.r.filter(r => !out(r.p)); for (const r of R) if (r.c === 7) line(r.p, r.w / 2, set(N_B)); for (const r of R) if (r.c === 6) line(r.p, 2, set(60));
+  for (const r of R) if (r.c < 2 && r.f !== 't') line(r.p, r.w / 2 + 3.5, k => { if (c[k] !== N_B) c[k] = 12; });                    // тротуар вдоль больших улиц
+  for (const r of R) if ((r.c === 2 || r.c === 4) && r.f !== 't') line(r.p, r.w / 2, set(r.f === 'x' ? 40 : r.c === 2 ? 12 : yard ? 12 : 22));
+  for (const c0 of [1, 0]) for (const r of R) if (r.c === c0 && r.f !== 't') line(r.p, r.w / 2, set(c0 ? 55 : 95));                      // проезжая часть: переходить дорого, поэтому маршрут ищет переход
+  for (const r of R) if ((r.c === 3 || r.c === 5) && !r.f) line(r.p, r.c === 3 ? r.w / 2 : 1, set(10)); for (const r of R) if (r.c === 5 && r.f === 'x') line(r.p, 1, set(40));
+  for (const r of R) if (r.f === 'z') line(r.p, 1.6, set(11)); for (const [x, y] of M.x || []) if (x > x0 && x < x1 && y > y0 && y < y1) { let hw = 6; const e = R.find(r => r.c < 3 && r.p.some((v, i) => i % 2 === 0 && Math.abs(v - x) < .2 && Math.abs(r.p[i + 1] - y) < .2)); if (e) { hw = e.w / 2 + 1; const i = e.p.findIndex((v, i) => i % 2 === 0 && Math.abs(v - x) < .2 && Math.abs(e.p[i + 1] - y) < .2), a = Math.max(0, i - 2), b = Math.min(e.p.length - 2, i + 2), dx = e.p[b] - e.p[a], dy = e.p[b + 1] - e.p[a + 1], L = Math.hypot(dx, dy) || 1; seg(x - dy / L * hw, y + dx / L * hw, x + dy / L * hw, y - dx / L * hw, Math.max(1.5, s * .75), k => { if (c[k] < N_O) c[k] = 11; }); } }
+  for (const b of M.b) if (!b.of && (b.m || 0) < 2.2) poly(b.r, N_B); const fence = k => { if (c[k] !== N_B) c[k] = N_F; };
+  for (const f of M.f || []) line(f, 0, fence, .55); const openAt = (x, y, lim) => dot(x, y, 2, k => { if (c[k] === N_F || (lim && c[k] === N_O)) c[k] = 12; }); for (const g of M.n || []) if (g[2]) openAt(g[0], g[1]);
+  for (const r of R) if (r.f === 'p') line(r.p, 1.2, set(N_PASS)); for (const [x, y] of fenceGaps()) if (x > x0 && x < x1 && y > y0 && y < y1) openAt(x, y);        // дорожка сквозь забор — значит, там проход
+  for (const g of M.n || []) if (!g[2]) dot(g[0], g[1], 2.2, k => { if (c[k] !== N_B) c[k] = N_F; });
+  // мои объекты сильнее данных карты: заборы, затем проходы и калитки, затем преграды
+  const isLine = o => o.pts && typeOf(o).geom === 'line'; for (const o of S.objs) if (isLine(o) && o.type !== 'pass' && blocks(o)) line(o.pts, 0, k => { if (c[k] !== N_B) c[k] = N_O; }, .8);
+  for (const o of S.objs) if (o.type === 'pass' && o.pts) line(o.pts, 1.2, set(N_PASS)); for (const o of S.objs) if (!blocks(o) && /^(gate|door|bar)$/.test(o.type)) openAt(o.xy[0], o.xy[1], true);
+  for (const o of S.objs) if (blocks(o) && !isLine(o)) { if (o.pts) poly([o.pts], N_O); else dot(o.xy[0], o.xy[1], (o.wide || 6) / 2, set(N_O)); }
+  return NG = { v: NVER, yard, x0, y0, x1: x0 + w * s, y1: y0 + h * s, s, w, h, c };
 }
+/* Куда вести: вход в здание (мой, потом из карты), иначе ближайшая к организации стена */
+function goalsFor(t) {
+  const b = t.b; if (!b) return [[t.x, t.y]]; const mine = S.objs.filter(o => o.type === 'door' && o.b === b && !blocks(o)).map(o => [...o.xy]), D = p => Math.hypot(p[0] - t.x, p[1] - t.y), l = (mine.length ? mine : (S.entB.get(b) || []).slice()).sort((a, c) => D(a) - D(c)), whole = Math.hypot(b.c[0] - t.x, b.c[1] - t.y) < .5;
+  if (l.length) { const n = l.filter(p => D(p) < 25); return (whole || !n.length ? l : n).slice(0, whole ? 10 : 4); } const e = facade(b, t.x, t.y, 1); return e ? [[e.x, e.y]] : [[t.x, t.y]];
+}
+function navPath(a, goals, yard = true, fromB) {                          // { pts, d, pass } или { err }
+  if (fromB) { const g = goalsFor({ x: a[0], y: a[1], b: fromB }); a = g[0]; }
+  const xs = [a[0], ...goals.map(g => g[0])], ys = [a[1], ...goals.map(g => g[1])], L = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  for (const pad of [Math.max(150, L * .35), 900]) for (const soft of pad === 900 ? [false, true] : [false]) { const G = navGrid(Math.max(AREA.x - AREA.hw - 30, Math.min(...xs) - pad), Math.max(AREA.y - AREA.hh - 30, Math.min(...ys) - pad), Math.min(AREA.x + AREA.hw + 30, Math.max(...xs) + pad), Math.min(AREA.y + AREA.hh + 30, Math.max(...ys) + pad), yard), r = navSearch(G, a, goals, soft); if (r) return r; }
+  return { err: 1 };
+}
+function navSearch(G, a, goals, soft) {
+  const { c, w, h, s, x0, y0 } = G, N = w * h, shut = k => soft ? c[k] === N_B || c[k] === N_O : c[k] >= N_O, cost = k => c[k] === N_F ? 80 : c[k];
+  const snap = (x, y) => { const i = Math.floor((x - x0) / s), j = Math.floor((y - y0) / s); let best = -1, bd = 1e9; for (let r = 0; r < 45; r++) { if (best >= 0 && r * s > bd + s) break; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u += Math.abs(v) === r ? 1 : 2 * r || 1) { const p = i + u, q = j + v; if (p < 0 || q < 0 || p >= w || q >= h) continue; const k = q * w + p; if (shut(k)) continue; const d = Math.hypot(x0 + (p + .5) * s - x, y0 + (q + .5) * s - y); if (d < bd) { bd = d; best = k; } } } return best; };
+  const st = snap(a[0], a[1]), gs = new Map(); for (const g of goals) { const k = snap(g[0], g[1]); if (k >= 0 && !gs.has(k)) gs.set(k, g); } if (st < 0 || !gs.size) return null;
+  const gl = [...gs.keys()].map(k => [k % w, Math.floor(k / w)]), H0 = k => { const x = k % w, y = (k / w) | 0; let b = 1e9; for (const g of gl) { const dx = Math.abs(g[0] - x), dy = Math.abs(g[1] - y), d = Math.max(dx, dy) + .41421 * Math.min(dx, dy); if (d < b) b = d; } return b * 10; };
+  const D = new Float32Array(N).fill(Infinity), F = new Uint8Array(N), hk = [], hv = [], DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
+  const push = (v, k) => { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = (i - 1) >> 1; if (hv[p] <= v) break; hv[i] = hv[p]; hk[i] = hk[p]; i = p; } hv[i] = v; hk[i] = k; }, pop = () => { const r = hk[0], v = hv.pop(), k = hk.pop(), n = hk.length; if (n) { let i = 0; for (;;) { let q = 2 * i + 1; if (q >= n) break; if (q + 1 < n && hv[q + 1] < hv[q]) q++; if (hv[q] >= v) break; hv[i] = hv[q]; hk[i] = hk[q]; i = q; } hv[i] = v; hk[i] = k; } return r; };
+  const done = new Uint8Array(N); D[st] = 0; push(H0(st), st); let end = -1;
+  while (hk.length) { const k = pop(); if (done[k]) continue; done[k] = 1; if (gs.has(k)) { end = k; break; } const x = k % w, y = (k / w) | 0, ck = cost(k);
+    for (let i = 0; i < 8; i++) { const u = x + DX[i], v = y + DY[i]; if (u < 0 || v < 0 || u >= w || v >= h) continue; const n = v * w + u; if (done[n] || shut(n)) continue; if (i > 3 && (shut(y * w + u) || shut(v * w + x))) continue; const d = D[k] + (i > 3 ? 1.41421 : 1) * (ck + cost(n)) / 2; if (d < D[n]) { D[n] = d; F[n] = i + 1; push(d + H0(n), n); } } }
+  if (end < 0) return null; const cells = []; for (let k = end; ;) { cells.push(k); if (k === st) break; const i = F[k] - 1; k -= DY[i] * w + DX[i]; } cells.reverse();
+  // спрямление: срезаем лесенку, если прямая не дороже и ничего не задевает
+  const X = k => x0 + (k % w + .5) * s, Y = k => y0 + (Math.floor(k / w) + .5) * s, P = [cells[0]]; let i = 0;
+  const flat = (p, q, lim) => { const ax = p % w, ay = (p / w) | 0, bx = q % w, by = (q / w) | 0, L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L * 3); let sum = 0; for (let t = 0; t <= n; t++) { const fx = ax + (bx - ax) * t / n, fy = ay + (by - ay) * t / n, k = Math.round(fy) * w + Math.round(fx); if (shut(k)) return false; sum += cost(k); } return sum / (n + 1) * L <= lim * 1.015 + 1; };
+  while (i < cells.length - 1) { let j = i + 1, miss = 0; for (let t = i + 2; t < cells.length && t < i + 260; t++) { if (flat(cells[i], cells[t], D[cells[t]] - D[cells[i]])) { j = t; miss = 0; } else if (++miss > 12) break; } P.push(cells[j]); i = j; }
+  const pts = [...(Math.hypot(X(st) - a[0], Y(st) - a[1]) > .5 ? a : []), ...P.flatMap(k => [X(k), Y(k)])], g = gs.get(end); if (Math.hypot(X(end) - g[0], Y(end) - g[1]) > .5) pts.push(g[0], g[1]);
+  const pass = []; let run = null; for (const k of cells) { if (c[k] === N_PASS) { if (!run) pass.push(run = [X(k), Y(k), 0]); run[2] += s; } else run = null; }
+  return { pts, d: lenOf(pts), pass: pass.filter(p => p[2] > 4), soft: soft && cells.some(k => c[k] === N_F) };
+}
+/* Подсказки: повороты, арки, названия улиц */
+function navSteps(r) {
+  const p = r.pts, keep = [0], rdp = (a, b) => { let m = 0, k = -1; for (let i = a + 1; i < b; i++) { const d = segDist(p[2 * i], p[2 * i + 1], p[2 * a], p[2 * a + 1], p[2 * b], p[2 * b + 1]); if (d > m) { m = d; k = i; } } if (m > 4) { rdp(a, k); keep.push(k); rdp(k, b); } }; const n = p.length / 2; rdp(0, n - 1); keep.push(n - 1);
+  const at = [0]; for (let i = 1; i < n; i++) at.push(at[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1])); const out = [];
+  const street = (x, y, dx, dy) => { let best = '', bd = 14; for (const q of S.map.r) if (q.n && q.c < 5) for (let i = 2; i < q.p.length; i += 2) { const ax = q.p[i - 2], ay = q.p[i - 1], vx = q.p[i] - ax, vy = q.p[i + 1] - ay; if (Math.abs(ax - x) > 300 || Math.abs(ay - y) > 300) continue; const L = Math.hypot(vx, vy) || 1; if (Math.abs(vx * dx + vy * dy) / L < .9) continue; const d = segDist(x, y, ax, ay, q.p[i], q.p[i + 1]) - q.w / 2; if (d < bd) { bd = d; best = q.n; } } return best; };
+  for (let i = 1; i < keep.length - 1; i++) { const [a, b, e] = [keep[i - 1], keep[i], keep[i + 1]], ux = p[2 * b] - p[2 * a], uy = p[2 * b + 1] - p[2 * a + 1], vx = p[2 * e] - p[2 * b], vy = p[2 * e + 1] - p[2 * b + 1], ang = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy), L = Math.hypot(vx, vy); if (Math.abs(ang) < .65 || L < 5) continue; const nm_ = L > 25 ? street((p[2 * b] + p[2 * e]) / 2, (p[2 * b + 1] + p[2 * e + 1]) / 2, vx / L, vy / L) : ''; out.push({ at: at[b], i: ang > 0 ? 'turnl' : 'turnr', t: (ang > 0 ? 'Налево' : 'Направо') + (nm_ ? ', ' + nm_ : '') }); }
+  for (const q of r.pass) { let b = 0, bd = 1e9; for (let i = 1; i < n; i++) { const d = segDist(q[0], q[1], p[2 * i - 2], p[2 * i - 1], p[2 * i], p[2 * i + 1]); if (d < bd) { bd = d; const L = at[i] - at[i - 1] || 1; b = at[i - 1] + clamp(((q[0] - p[2 * i - 2]) * (p[2 * i] - p[2 * i - 2]) + (q[1] - p[2 * i - 1]) * (p[2 * i + 1] - p[2 * i - 1])) / L, 0, L); } } out.push({ at: b, i: 'arch', t: 'Через арку или проход' }); }
+  out.sort((a, b) => a.at - b.at); const f = []; for (const e of out) { const l = f[f.length - 1]; if (l && e.at - l.at < 7 && l.i === e.i) continue; f.push(e); } f.push({ at: at[n - 1], i: 'flag', t: 'Вы на месте' }); return f;
+}
+function navTo(to) {
+  close(); UI.route = null; UI.nav = { to, from: null, yard: S.set.yard !== false, live: false }; bars(); refresh(); if (UI.me && inArea(...UI.me)) return navCalc(true); navAsk(); if (!UI.watch) { UI.nav.gps = true; ACT.me(); }
+}
+const navPick = () => startDraw({ geom: 'point', name: 'Откуда идёте', color: '#1d5fbf' }, null, h => { UI.nav.from = [h.x, h.y]; UI.nav.fromB = h.b; UI.nav.live = false; bars(); navCalc(true); });
+function navAsk(no) { UI.nav.r = null; $('#nav').innerHTML = `<div class="nh"><span><b>${esc(UI.nav.to.n)}</b><span class="m s">${no ? 'Нет доступа к геопозиции. Выберите, откуда идёте.' : 'Определяю, где вы…'}</span></span><button class="x2" data-a="navx" aria-label="Закрыть маршрут">${ic('x', 20)}</button></div><button class="btn p" style="width:100%" data-a="navp">Выбрать точку на карте</button>`; }
+function navCalc(show) {
+  const n = UI.nav; if (!n) return; const src = n.from || (UI.me && UI.me.slice(0, 2)); if (!src) return navAsk(); if (!n.from && !inArea(...src)) { navAsk(); $('#nav .s').textContent = 'Вы за пределами карты. Выберите, откуда идёте.'; return; }
+  const r = navPath(src, goalsFor(n.to), n.yard, n.from ? n.fromB : null); n.off = 0; n.t = Date.now(); if (r.err) { n.r = null; n.err = true; navPaint(); buildShapes(); return; } n.err = false; n.r = r; r.steps = navSteps(r); n.done = 0; buildShapes(); navPaint(); if (show) navFit(); else if (n.live) navMove();
+}
+const navFit = () => fitPts(UI.nav.r.pts);
+function fitPts(p) { const c = Math.cos(C.b), s = Math.sin(C.b); let a = 1e9, b = 1e9, d = -1e9, e = -1e9; for (let i = 0; i < p.length; i += 2) { const u = p[i] * c - p[i + 1] * s, v = p[i] * s + p[i + 1] * c; a = Math.min(a, u); d = Math.max(d, u); b = Math.min(b, v); e = Math.max(e, v); } const u = (a + d) / 2, v = (b + e) / 2 - (e - b) * .12; fly({ x: u * c + v * s, y: -u * s + v * c, d: clamp(Math.max((d - a) / (W / H), e - b) * 2.4, 160, 7000) }, 700); }
+const eta = m => { const t = Math.max(1, Math.round(m / 75)); return t < 60 ? t + ' мин' : Math.floor(t / 60) + ' ч ' + t % 60 + ' мин'; };
+function navPaint() {
+  const n = UI.nav, el = $('#nav'), x = `<button class="x2" data-a="navx" aria-label="Закрыть маршрут">${ic('x', 20)}</button>`; if (!n) return;
+  if (n.err) { el.innerHTML = `<div class="nh"><span><b>Пройти не получается</b><span class="m s">Путь перекрыт домами или вашими преградами. Проверьте преграды рядом или добавьте «Проход, арка».</span></span>${x}</div><button class="btn" style="width:100%" data-a="navp">Другая точка начала</button>`; return; }
+  const r = n.r; if (!r) return; const left = Math.max(0, r.d - (n.done || 0));
+  if (n.live) { const st = r.steps.find(e => e.at > (n.done || 0) + 3) || r.steps[r.steps.length - 1], d = st.at - (n.done || 0), fin = left < 15; el.innerHTML = `<div class="nh"><span class="ico" style="background:#1d5fbf">${ic(fin ? 'flag' : st.at - (n.done || 0) > 60 && st.i !== 'flag' ? 'up' : st.i, 24)}</span><span><b>${fin ? 'Вы на месте' : st.i === 'flag' ? 'Прямо до цели, ' + meters(d) : `Через ${meters(Math.max(5, Math.round(d / 5) * 5))}: ${esc(st.t[0].toLowerCase() + st.t.slice(1))}`}</b><span class="m s">${fin ? esc(n.to.n) : `Осталось ${meters(left)}, ${eta(left)}`}</span></span>${x}</div><div class="row"><button class="btn w" data-a="navs">Весь путь</button>${n.free ? '<button class="btn p w" data-a="navf">Ко мне</button>' : ''}</div>`; return; }
+  el.innerHTML = `<div class="nh"><span><b>${eta(r.d)} · ${meters(r.d)}</b><span class="m s">${esc(n.to.n)}${n.from ? '' : ', от вас'}</span></span>${x}</div>${r.soft ? '<p class="bad s">Другого пути нет: маршрут пересекает забор, отмеченный на карте. Возможно, там есть калитка.</p>' : ''}<div class="seg"><button data-a="navy" data-v="1" class="${n.yard ? 'on' : ''}">Через дворы</button><button data-a="navy" data-v="" class="${n.yard ? '' : 'on'}">По улицам</button></div><div class="row"><button class="btn" data-a="navp">Откуда</button><button class="btn" data-a="navl">Шаги</button>${n.from ? '' : '<button class="btn p w" data-a="navgo">Начать</button>'}</div>`;
+}
+function navMove() {                                                     // новое местоположение
+  const n = UI.nav; if (!n || n.from) return; if (!n.r && !n.err) return navCalc(true); if (!n.live || !n.r) return; const p = n.r.pts, [x, y, acc] = UI.me; let bd = 1e9, done = 0, L = 0, dir = 0;
+  for (let i = 2; i < p.length; i += 2) { const vx = p[i] - p[i - 2], vy = p[i + 1] - p[i - 1], l = Math.hypot(vx, vy) || 1e-6, k = clamp(((x - p[i - 2]) * vx + (y - p[i - 1]) * vy) / (l * l), 0, 1), d = Math.hypot(x - p[i - 2] - vx * k, y - p[i - 1] - vy * k); if (d < bd - .01) { bd = d; done = L + l * k; dir = Math.atan2(vx, vy); } L += l; }
+  n.done = done; if (bd > Math.max(25, Math.min(60, acc + 10))) { if (++n.off > 1 && Date.now() - n.t > 6000) return navCalc(); } else n.off = 0; navPaint(); if (!n.free) fly({ x, y, b: dir, d: Math.min(C.d, 320) }, 600, .6);
+}
+const navFree = () => { const n = UI.nav; if (n && n.live && !n.free) { n.free = true; navPaint(); } };
+function navEnd() { const off = UI.nav && UI.nav.gps && UI.watch; UI.nav = null; if (off) ACT.me(); if (WL) { WL.release().catch(() => { }); WL = null; } $('#nav').innerHTML = ''; bars(); buildShapes(); }
+let WL = null; const awake = async () => { try { if (navigator.wakeLock && !WL) { WL = await navigator.wakeLock.request('screen'); WL.addEventListener('release', () => { WL = null; }); } } catch (e) { } };      // экран не гаснет, пока идёте
+document.addEventListener('visibilitychange', () => { if (!document.hidden && UI.nav && UI.nav.live) awake(); });
+Object.assign(ACT, {
+  navx: navEnd, navp: navPick, navy: v => { UI.nav.yard = S.set.yard = !!v; saveSet(); navCalc(true); }, navgo: () => { UI.nav.live = true; UI.nav.free = false; awake(); navPaint(); if (UI.me) { fly({ x: UI.me[0], y: UI.me[1], d: 280 }, 500); navMove(); } }, navf: () => { UI.nav.free = false; C.d = Math.min(C.d, 320); navMove(); }, navs: () => { UI.nav.free = true; navPaint(); navFit(); },
+  navl: () => { const r = UI.nav.r; let p = 0; UI.list = false; open('Шаги маршрута', r.steps.map(e => { const d = e.at - p; p = e.at; return `<div class="li"><span class="ico" style="background:#1d5fbf">${ic(e.i, 22)}</span><span><b>${esc(e.t)}</b><span class="m s">через ${meters(d)}</span></span></div>`; }).join(''), '', {}, 'half'); }
+});
+
 /* Список встреч на день */
-function showDay(d) {
-  UI.day = d; UI.list = false; UI.sel = null; highlight(null); const all = S.objs.filter(o => o.type === 'meet' && o.date === d).sort(byTime), live = all.filter(o => o.st !== 'cancel'), t = iso(new Date()), legs = new Map();
-  for (let i = 1; i < live.length; i++) { const a = live[i - 1], b = live[i], w = walk(a.at, b.at), m = Math.max(1, Math.round(w.d / 75)), gap = a.time && b.time ? mins(b.time) - endOf(a) : null; legs.set(b, { w, m, gap }); }
-  const leg = o => { const l = legs.get(o); if (!l) return ''; const bad = l.gap != null && l.gap < l.m; return `<p class="leg s ${bad ? 'bad' : 'm'}">${l.w.d < 20 ? 'В том же месте' : `Пешком ${l.w.rough ? 'примерно ' : ''}${meters(l.w.d)}, ${l.m} мин`}${l.gap == null ? '' : l.gap < 0 ? '. Встречи пересекаются по времени' : bad ? `. Между встречами только ${l.gap} мин` : ''}</p>`; };
+async function showDay(d) {
+  UI.day = d; UI.list = false; UI.sel = null; highlight(null); const all = S.objs.filter(o => o.type === 'meet' && o.date === d).sort(byTime), live = all.filter(o => o.st !== 'cancel'), t = iso(new Date()), legs = new Map(), run = UI.dayRun = {};
+  const calc = o => { const i = live.indexOf(o), a = live[i - 1], w = navPath([a.xy[0], a.xy[1]], goalsFor({ x: o.xy[0], y: o.xy[1], b: o.b }), true, a.b), dir = Math.hypot(a.xy[0] - o.xy[0], a.xy[1] - o.xy[1]), r = w.pts ? w : { d: dir * 1.3, pts: [...a.xy, ...o.xy], rough: true }; legs.set(o, { w: r, m: Math.max(1, Math.round(r.d / 75)), gap: a.time && o.time ? mins(o.time) - endOf(a) : null }); };
+  const leg = o => { if (live.indexOf(o) < 1) return ''; const l = legs.get(o); if (!l) return `<p class="leg s m" data-leg="${esc(o.id)}">Считаю путь…</p>`; const bad = l.gap != null && l.gap < l.m; return `<p class="leg s ${bad ? 'bad' : 'm'}">${l.w.d < 20 ? 'В том же месте' : `Пешком ${l.w.rough ? 'примерно ' : ''}${meters(l.w.d)}, ${l.m} мин`}${l.gap == null ? '' : l.gap < 0 ? '. Встречи пересекаются по времени' : bad ? `. Между встречами только ${l.gap} мин` : ''}</p>`; };
   const next = S.objs.filter(o => o.type === 'meet' && o.date > d && o.st !== 'cancel').sort(byTime)[0], timed = live.filter(o => o.time && o.st !== 'done');
   open('Встречи', segList('d') + `<div class="dayn"><button class="btn" data-a="dd" data-v="-1" aria-label="Предыдущий день">${ic('back', 20)}</button><label class="btn w">${d === t ? 'Сегодня' : d === addDays(t, 1) ? 'Завтра' : wday(d)}, ${day(d)}<input type="date" id="dv" value="${d}" aria-label="Выбрать день"></label><button class="btn" data-a="dd" data-v="1" aria-label="Следующий день">${ic('right', 20)}</button></div>${all.map(o => leg(o) + meetRow(o)).join('') || `<p class="m">На этот день встреч нет.</p>${next ? `<button class="btn" data-a="day" data-v="${next.date}">Ближайшая: ${day(next.date)}</button>` : ''}`}`,
     `<button class="btn p w" data-a="nm">${ic('plus', 20)}Встреча</button>${live.length > 1 ? `<button class="btn" data-a="rt" aria-label="Показать маршрут">${ic('route', 20)}Маршрут</button>` : ''}${timed.length ? `<button class="btn" data-a="mc" aria-label="Все встречи дня в календарь">${ic('cal', 20)}</button>` : ''}`, {
     dd: v => showDay(addDays(d, +v)), nm: () => { close(true); startDraw(typeById('meet')); }, mc: () => meetCal(timed),
-    rt: () => { UI.route = { d, pts: live.slice(1).flatMap(o => legs.get(o).w.pts), stops: live.map(o => [...o.at, !!o.face]) }; if (UI.route.pts.length < 4) UI.route.pts = [...live[0].xy, ...live[0].xy]; close(); refresh(); const p = UI.route.pts; let a = 1e9, b = 1e9, c = -1e9, e = -1e9; for (let i = 0; i < p.length; i += 2) { const [u, v] = toArea(p[i], p[i + 1]); a = Math.min(a, u); c = Math.max(c, u); b = Math.min(b, v); e = Math.max(e, v); } const [x, y] = fromArea((a + c) / 2, (b + e) / 2); fly({ x, y, b: AREA.b, p: .55, d: clamp(Math.max((c - a) / (W / H), e - b) * 2.3, 300, 4200) }, 800); }
+    rt: () => { for (const o of live.slice(1)) if (!legs.has(o)) calc(o); UI.route = { d, pts: live.slice(1).flatMap(o => legs.get(o).w.pts), stops: live.map(o => [...o.at, !!o.face]) }; if (UI.route.pts.length < 4) UI.route.pts = [...live[0].xy, ...live[0].xy]; close(); refresh(); fitPts(UI.route.pts); }
   }, 'tall');
   UI.onInput = e => { if (e.target.id === 'dv' && e.type === 'change' && e.target.value) showDay(e.target.value); };
+  for (const o of live.slice(1)) { await new Promise(r => setTimeout(r, 30)); if (UI.dayRun !== run) return; if (!legs.has(o)) calc(o); const e = body.querySelector(`[data-leg="${CSS.escape(o.id)}"]`); if (e) e.outerHTML = leg(o); }
 }
 /* Организация из OSM становится моей записью, как только к ней что-то добавляют */
-function fromPoi(p) { return { id: uid(), type: 'org', t: Date.now(), p: toLL(p.x, p.y), osm: p.id, title: p.n, addr: p.a || '', cat: p.k || '', phone: p.ph || '', hours: hoursText(p.hr), site: p.w || '', email: p.em || '', floor: String(S.lv[p.id] ?? p.lv ?? '') }; }
+function fromPoi(p) { return { id: uid(), type: 'org', t: Date.now(), p: toLL(p.x, p.y), osm: p.id, title: p.n, addr: p.a || nearAddr(p.x, p.y) || '', cat: p.k || '', phone: p.ph || '', hours: hoursText(p.hr), site: p.w || '', email: p.em || '', floor: String(S.lv[p.id] ?? p.lv ?? '') }; }
 function linkOsm() { const m = new Map(S.objs.filter(o => o.osm).map(o => [o.osm, o])); for (const p of S.map.p) { const o = m.get(p.id); if (o) p.own = o; else if (p.own) delete p.own; } }
 const ROLES = ['Руководитель', 'Администратор', 'Ответственный за камеры', 'Охрана'];
 function contactForm(o, poi) {                                       // короткая форма: один человек
@@ -1018,8 +1145,8 @@ function showPoi(p, go) {
   if (p.own) return showObj(p.own, go); const place_ = p.s > 0;
   UI.list = false; UI.sel = null; highlight(p.b || null, p.fl); buildShapes(); const rows = [], r = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
   r('Адрес', esc(p.a)); r('Телефон', p.ph && telLinks(p.ph) + (p.net ? '<br><span class="m s">общий номер сети</span>' : '')); r('Часы', p.hr && hoursHtml(p.hr)); r('Сайт', p.w && siteLink(p.w)); r('Почта', p.em && `<a href="mailto:${esc(p.em.split(/[;,]/)[0])}">${esc(p.em.split(/[;,]/)[0])}</a>`);
-  open(p.n, `<p class="m">${esc([p.k || POI[p.c], p.bn && p.bn !== p.n && 'филиал «' + p.bn + '»'].filter(Boolean).join(' · '))}</p><dl>${rows.join('')}</dl>${p.b && !place_ ? floorPick(p.b, p.fl) : ''}${place_ ? '' : (p.ph && p.hr ? '' : `<p class="m s">${p.ph ? 'Часов работы' : p.hr ? 'Телефона' : 'Телефона и часов работы'} в открытых данных нет.</p>`) + findLink(p.n, p.a) + `<h3>Руководитель и контакты</h3><button class="btn" style="margin-bottom:14px" data-a="con">${ic('plus', 20)}Добавить руководителя</button><h3>Встречи</h3><button class="btn" style="margin-bottom:14px" data-a="meet">${ic('plus', 20)}Назначить встречу</button><p class="m s">Источник: OpenStreetMap${/^\d{4}-\d\d-\d\d$/.test(p.cd || '') ? ', проверено ' + day(p.cd) : ''}. Перед звонком в важном случае сверьте номер.</p>`}`,
-    place_ ? '' : `<button class="btn w" data-a="ed">Изменить</button><button class="btn p w" data-a="cam">${ic('plus', 20)}Камера</button>`, { con: () => contactForm(null, p), fl: async v => { if (p.fl === +v && S.lv[p.id] != null) delete S.lv[p.id]; else S.lv[p.id] = +v; try { await setS('lv', S.lv); } catch (e) { return toast('Не удалось сохранить'); } reseat(p.b); showPoi(p); }, meet: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(typeById('meet'), { x: p.x, y: p.y, z: 0 }, { org: o.id, title: '' }); } }, ed: () => { close(true); form(place(fromPoi(p)), true); }, cam: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(BASE[1], { x: p.x, y: p.y, z: 4 }, { org: o.id, title: 'Камера: ' + p.n }); } } }, 'half');
+  open(p.n, `<p class="m">${esc([p.o ? '' : p.k || POI[p.c], p.bn && p.bn !== p.n && 'филиал «' + p.bn + '»'].filter(Boolean).join(' · '))}</p><dl>${rows.join('')}</dl>${goBtn}${p.b && !place_ && !p.o ? floorPick(p.b, p.fl) : ''}${place_ ? '' : (p.o ? '<p class="m s">Подробности загружаются только для вашего участка.</p>' : p.ph && p.hr ? '' : `<p class="m s">${p.ph ? 'Часов работы' : p.hr ? 'Телефона' : 'Телефона и часов работы'} в открытых данных нет.</p>`) + findLink(p.n, p.a) + `<h3>Руководитель и контакты</h3><button class="btn" style="margin-bottom:14px" data-a="con">${ic('plus', 20)}Добавить руководителя</button><h3>Встречи</h3><button class="btn" style="margin-bottom:14px" data-a="meet">${ic('plus', 20)}Назначить встречу</button><p class="m s">Источник: OpenStreetMap${/^\d{4}-\d\d-\d\d$/.test(p.cd || '') ? ', проверено ' + day(p.cd) : ''}. Перед звонком в важном случае сверьте номер.</p>`}`,
+    place_ ? '' : `<button class="btn w" data-a="ed">Изменить</button><button class="btn p w" data-a="cam">${ic('plus', 20)}Камера</button>`, { nav: () => navTo({ x: p.x, y: p.y, b: p.b, n: p.n }), con: () => contactForm(null, p), fl: async v => { if (p.fl === +v && S.lv[p.id] != null) delete S.lv[p.id]; else S.lv[p.id] = +v; try { await setS('lv', S.lv); } catch (e) { return toast('Не удалось сохранить'); } reseat(p.b); showPoi(p); }, meet: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(typeById('meet'), { x: p.x, y: p.y, z: 0 }, { org: o.id, title: '' }); } }, ed: () => { close(true); form(place(fromPoi(p)), true); }, cam: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(BASE[1], { x: p.x, y: p.y, z: 4 }, { org: o.id, title: 'Камера: ' + p.n }); } } }, 'half');
   if (go) fly({ x: p.px, y: p.py, z: p.z || 0, d: p.b ? clamp(heightOf(p.b) * 3, 220, 700) : 420, ...look(p) }, 800, .28); showChip();
 }
 function showBuilding(b, h, go, tab) {
@@ -1027,13 +1154,13 @@ function showBuilding(b, h, go, tab) {
   const here = S.objs.filter(o => o.p && (inPoly(b.r, ...o.xy) || b.r[0].some((v, i, r) => i % 2 === 0 && segDist(o.xy[0], o.xy[1], v, r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length]) < 6)));
   const mineOrg = here.filter(o => o.type === 'org'), other = here.filter(o => o.type !== 'org'), ps = (S.inB.get(b) || []).map((p, i) => [p, i]).filter(([p]) => !p.own || !mineOrg.includes(p.own)), n = mineOrg.length + ps.length; if (!tab) tab = n ? 'in' : 'about';
   const li = (a, v, i, t, s, ok) => `<button class="li" data-a="${a}" data-v="${esc(v)}">${i}<span><b>${esc(t)}</b><span class="m s">${esc(s)}</span>${ok ? `<span class="s ok">${esc(ok)}</span>` : ''}</span></button>`, st = v => { const o = openNow(v); return o && o.on ? openLabel(v) : ''; };
-  const inside = q => { const w = words(q || ''), f = s => w.every(x => s.includes(x)); const L = [...mineOrg.filter(o => f(hay(o))).map(o => ({ f: o.fl, m: 0, n: o.title || '', h: li('obj', o.id, dotIcon({ color: colorOf(o), icon: 'org' }), o.title || 'Организация', [o.cat, splitTel(o.phone)[0]].filter(Boolean).join(' · '), st(o.hours)) })), ...ps.filter(([p]) => f(p.q)).map(([p, i]) => ({ f: p.fl, m: 1, n: p.n, h: li('poi', i, `<span class="ico" style="background:${(CAT[p.g] || CAT.office).c}">${ic((CAT[p.g] || CAT.office).i, 22)}</span>`, p.n, [p.k || POI[p.c], splitTel(p.ph)[0]].filter(Boolean).join(' · '), st(p.hr)) }))].sort((a, c) => (a.f ?? 999) - (c.f ?? 999) || a.m - c.m || a.n.localeCompare(c.n, 'ru')), known = L.some(e => e.f != null); let last; return L.map(e => { const k = e.f ?? 'x', t = known && k !== last ? `<h3>${k === 'x' ? 'Этаж не указан' : k < 0 ? 'Подвальный этаж' : k + ' этаж'}</h3>` : ''; last = k; return t + e.h; }).join('') || '<p class="m">Ничего не нашлось.</p>'; };
+  const inside = q => { const w = words(q || ''), f = s => w.every(x => s.includes(x)); const L = [...mineOrg.filter(o => f(hay(o))).map(o => ({ f: o.fl, m: 0, n: o.title || '', h: li('obj', o.id, dotIcon({ color: colorOf(o), icon: 'org' }), o.title || 'Организация', [o.cat, splitTel(o.phone)[0]].filter(Boolean).join(' · '), st(o.hours)) })), ...ps.filter(([p]) => f(p.q)).map(([p, i]) => ({ f: p.fl, m: 1, n: p.n, h: li('poi', i, `<span class="ico" style="background:${(CAT[p.g] || CAT.office).c}">${ic((CAT[p.g] || CAT.office).i, 22)}</span>`, p.n, [p.o ? '' : p.k || POI[p.c], splitTel(p.ph)[0]].filter(Boolean).join(' · '), st(p.hr)) }))].sort((a, c) => (a.f ?? 999) - (c.f ?? 999) || a.m - c.m || a.n.localeCompare(c.n, 'ru')), known = L.some(e => e.f != null); let last; return L.map(e => { const k = e.f ?? 'x', t = known && k !== last ? `<h3>${k === 'x' ? 'Этаж не указан' : k < 0 ? 'Подвальный этаж' : k + ' этаж'}</h3>` : ''; last = k; return t + e.h; }).join('') || '<p class="m">Ничего не нашлось.</p>'; };
   const seg = `<div class="seg" role="tablist"><button data-a="tab" data-v="in" role="tab" aria-selected="${tab === 'in'}" class="${tab === 'in' ? 'on' : ''}">В здании${n ? ' · ' + n : ''}</button><button data-a="tab" data-v="about" role="tab" aria-selected="${tab !== 'in'}" class="${tab === 'in' ? '' : 'on'}">О здании</button></div>`;
   open(b.n || b.a || 'Здание', seg + (tab === 'in' ? (n ? (n > 8 ? '<input id="iq" type="search" autocomplete="off" placeholder="Найти в этом здании" aria-label="Найти в этом здании">' : '') + `<div id="ins">${inside()}</div>` : `<p class="m">В открытых данных нет организаций в этом здании.</p>${findLink('организации', b.a || b.n)}`)
     : `<p class="m">${b.n && b.a ? esc(b.a) + ' · ' : ''}${own ? `Этажей: ${own}` : b.e ? `Высота примерная, ~${Math.round(H1)} м` : b.l ? `Этажей: ${b.l}` : `Высота ${Math.round(H1)} м`}</p>
     ${other.length ? '<h3>Мои объекты здесь</h3>' + other.map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }), o.title || typeOf(o).name, orgOf(o) ? orgOf(o).title : typeOf(o).name)).join('') : ''}
     <label class="f" style="margin-top:12px"><span>Этажность: <b id="fv">${fl}</b></span><input type="range" id="fl" min="1" max="40" value="${clamp(fl, 1, 40)}"></label>`),
-    `<button class="btn p w" data-a="here">${ic('plus')}Добавить сюда</button>`, { here: () => pickType(h), tab: v => showBuilding(b, h, false, v), poi: i => showPoi(S.inB.get(b)[+i]) }, tab === 'in' && n > 4 ? 'tall half' : 'half');
+    `<button class="btn p w" data-a="here">${ic('plus')}Добавить</button><button class="btn w" data-a="nav">${ic('walk', 20)}Как дойти</button>`, { nav: () => navTo({ x: b.c[0], y: b.c[1], b, n: b.n || b.a || 'Здание' }), here: () => pickType(h), tab: v => showBuilding(b, h, false, v), poi: i => showPoi(S.inB.get(b)[+i]) }, tab === 'in' && n > 4 ? 'tall half' : 'half');
   UI.onInput = e => { if (e.target.id === 'iq') { $('#ins').innerHTML = inside(e.target.value); return; } if (e.target.id !== 'fl') return; $('#fv').textContent = e.target.value; if (e.type === 'change') { S.floors[b.id] = +e.target.value; FV++; setS('floors', S.floors).catch(() => toast('Не удалось сохранить')); for (const k of new Set(b.hid ? S.map.b.filter(p => p.of === b.id).map(cellKey) : [cellKey(b)])) buildCell(k); highlight(b); S.objs.forEach(place); for (const p of S.inB.get(b) || []) seat(p); buildShapes(); } };
   if (go) fly({ x: b.c[0], y: b.c[1], d: Math.max(380, H1 * 7) }, 800, .32);
 }
@@ -1041,12 +1168,12 @@ function showBuilding(b, h, go, tab) {
 /* Добавление */
 function pickType(h) {
   UI.list = false; highlight(null);
-  open('Что добавить?', `<div class="types">${allTypes().filter(t => !h || t.geom === 'point').map(t => `<button data-a="t" data-v="${esc(t.id)}">${dotIcon(t)}${esc(t.name)}</button>`).join('')}<button data-a="nt"><span class="ico" style="background:var(--bg);color:var(--ink)">${ic('plus', 22)}</span>Свой тип</button></div>`, '', {
-    t: v => { const t = allTypes().find(t => t.id === v); close(true); if (h) create(t, h); else startDraw(t); }, nt: () => editType(null, () => pickType(h))
+  open('Что добавить?', (h ? goBtn : '') + `<div class="types">${allTypes().filter(t => !h || t.geom === 'point').map(t => `<button data-a="t" data-v="${esc(t.id)}">${dotIcon(t)}${esc(t.name)}</button>`).join('')}<button data-a="nt"><span class="ico" style="background:var(--bg);color:var(--ink)">${ic('plus', 22)}</span>Свой тип</button></div>`, '', {
+    nav: () => navTo({ x: h.x, y: h.y, b: h.b, n: nearAddr(h.x, h.y) || 'Точка на карте' }), t: v => { const t = allTypes().find(t => t.id === v); close(true); if (h) create(t, h); else startDraw(t); }, nt: () => editType(null, () => pickType(h))
   });
 }
-function startDraw(t, o) {
-  UI.draw = { geom: t.geom, color: o ? colorOf(o) : t.color, t, o, pts: [], old: C.p }; UI.sel = null; $('#cross').hidden = false; $('#bar').hidden = true; $('#osm').hidden = true; if (t.geom !== 'point') fly({ p: 0 }, 450); drawBar(); buildShapes();
+function startDraw(t, o, cb) {
+  if (UI.nav) $('#nav').hidden = true; UI.draw = { cb, geom: t.geom, color: o ? colorOf(o) : t.color, t, o, pts: [], old: C.p }; UI.sel = null; $('#cross').hidden = false; $('#bar').hidden = true; $('#osm').hidden = true; if (t.geom !== 'point') fly({ p: 0 }, 450); drawBar(); buildShapes();
 }
 function drawBar() {
   const d = UI.draw, n = d.pts.length / 2, need = d.geom === 'poly' ? 3 : 2, el = $('#place'); el.hidden = false;
@@ -1054,12 +1181,12 @@ function drawBar() {
   el.innerHTML = `<p>${info}</p><div class="row"><button class="btn" data-a="dc">Отмена</button>${d.geom === 'point' ? '<button class="btn p w" data-a="dok">Поставить здесь</button>' : `<button class="btn" data-a="du" aria-label="Убрать последнюю точку">${ic('undo')}</button><button class="btn w" data-a="dp">Точка</button><button class="btn p" data-a="dok">Готово</button>`}</div>`;
   act = { dc: endDraw, du: () => { d.pts.splice(-2); drawBar(); buildShapes(); }, dp: () => { const g = groundAt(W / 2, H / 2); if (g) addPt(g); },
     dok: async () => {
-      if (d.geom === 'point') { const h = spot(W / 2, H / 2); if (!h) return; endDraw(); if (d.o) { d.o.p = toLL(h.x, h.y); d.o.addr = nearAddr(h.x, h.y) || d.o.addr; await commit(d.o); showObj(d.o, true); } else create(d.t, h); }
+      if (d.geom === 'point') { const h = spot(W / 2, H / 2); if (!h) return; endDraw(); if (d.cb) return d.cb(h); if (d.o) { d.o.p = toLL(h.x, h.y); d.o.addr = nearAddr(h.x, h.y) || d.o.addr; await commit(d.o); showObj(d.o, true); } else create(d.t, h); }
       else { if (n < need) return toast(`Поставьте не меньше ${need} точек`); const g = []; for (let i = 0; i < d.pts.length; i += 2) g.push(toLL(d.pts[i], d.pts[i + 1])); endDraw(); if (d.o) { d.o.g = g; await commit(d.o); showObj(d.o, true); } else form(place({ id: uid(), type: d.t.id, t: Date.now(), g }), true); }
     } };
 }
 function addPt(g) { UI.draw.pts.push(Math.round(g[0] * 10) / 10, Math.round(g[1] * 10) / 10); drawBar(); buildShapes(); }
-function endDraw() { const d = UI.draw; UI.draw = null; $('#place').hidden = true; $('#cross').hidden = true; $('#bar').hidden = false; $('#osm').hidden = false; act = {}; if (d.geom !== 'point') fly({ p: d.old < .3 ? .9 : d.old }, 450); buildShapes(); }
+function endDraw() { const d = UI.draw; UI.draw = null; $('#place').hidden = true; $('#cross').hidden = true; bars(); $('#osm').hidden = false; act = {}; if (d.geom !== 'point') fly({ p: d.old }, 450); buildShapes(); }
 function create(t, h, more) {
   const o = { id: uid(), type: t.id, t: Date.now(), p: toLL(h.x, h.y), addr: nearAddr(h.x, h.y), ...more };
   if (t.id === 'camera') Object.assign(o, { dir: Math.round(((C.b * 180 / Math.PI) % 360 + 360) % 360), fov: 70, range: 40, height: h.z > 1 ? Math.round(Math.min(h.z, 100)) : 4, status: 'Работает' });
@@ -1067,11 +1194,11 @@ function create(t, h, more) {
   if (t.id === 'event' || t.id === 'note') { const d = new Date(); o.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   form(place(o), true);
 }
-async function commit(o) { try { await putObj(o); } catch (e) { toast('Не удалось сохранить: проверьте свободное место'); return false; } place(o); if (!S.objs.includes(o)) { S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } linkOsm(); if (o.type === 'org') { for (const m of meetsOf(o)) place(m); if (o.b) reseat(o.b); } refresh(); return true; }
+async function commit(o) { try { await putObj(o); } catch (e) { toast('Не удалось сохранить: проверьте свободное место'); return false; } place(o); if (!S.objs.includes(o)) { S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } linkOsm(); navDirty(); if (o.type === 'org') { for (const m of meetsOf(o)) place(m); if (o.b) reseat(o.b); } refresh(); return true; }
 
 /* Форма объекта */
 function form(o, isNew) {
-  const t = typeOf(o), has = k => (t.f || []).includes(k); UI.list = false; UI.draft = o; UI.sel = null; UI.dirtyForm = !!isNew; o.addP = o.addP || []; o.delP = o.delP || []; highlight(null);
+  const t = typeOf(o), has = k => (t.f || []).includes(k) || (k === 'walk' && S.types.includes(t)); UI.list = false; UI.draft = o; UI.sel = null; UI.dirtyForm = !!isNew; o.addP = o.addP || []; o.delP = o.delP || []; highlight(null);
   const inp = (k, l, a = '') => `<label class="f"><span>${l}</span><input data-k="${k}" value="${esc(o[k])}" autocomplete="off" ${a}></label>`, rng = (k, l, u, a) => `<label class="f"><span>${l}: <b data-o="${k}">${o[k]}</b>${u}</span><input type="range" data-k="${k}" data-n value="${o[k]}" ${a}></label>`;
   const sel = (k, l, v) => `<label class="f"><span>${l}</span><select data-k="${k}">${v.map(x => `<option${x === (o[k] || v[0]) ? ' selected' : ''}>${x}</option>`).join('')}</select></label>`;
   let h = inp('title', t.id === 'org' ? 'Название организации' : t.id === 'meet' ? 'О чём встреча' : 'Название', `placeholder="${esc(t.name)}"`);
@@ -1081,6 +1208,8 @@ function form(o, isNew) {
   if (has('cat')) h += inp('cat', 'Вид деятельности', 'placeholder="Банк, кафе, клиника…"');
   if (has('date') && !has('meet')) h += has('time') ? `<div class="two">${inp('date', 'Дата', 'type="date"')}${inp('time', 'Время', 'type="time"')}</div>` : inp('date', 'Дата', 'type="date"');
   if (has('access')) h += sel('access', 'Доступ', ['Свободный', 'По пропуску', 'Закрыт']);
+  if (has('walk')) h += `<label class="f"><span>Пешеход здесь</span><select data-k="walk"><option value="yes"${blocks(o) ? '' : ' selected'}>Пройдёт</option><option value="no"${blocks(o) ? ' selected' : ''}>Не пройдёт, маршрут идёт в обход</option></select></label>${t.geom === 'point' ? `<div id="wd"${blocks(o) ? '' : ' hidden'}>${(o.wide = o.wide || 6, rng('wide', 'Ширина перекрытия', ' м', 'min="2" max="30"'))}</div>` : ''}`;
+  if (t.id === 'pass') h += '<p class="m s">Маршрут сможет пройти по этой линии, даже если на карте здесь дом или забор.</p>';
   if (has('places')) h += inp('places', 'Количество мест', 'inputmode="numeric"');
   if (has('color')) h += `<span class="lab">Цвет</span><div class="sw">${COLORS.map(c => `<button data-a="col" data-v="${c}" class="${colorOf(o) === c ? 'on' : ''}" style="background:${c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`;
   h += `<label class="f"><span>Описание</span><textarea data-k="desc">${esc(o.desc)}</textarea></label>` + inp('addr', 'Адрес');
@@ -1106,7 +1235,7 @@ function form(o, isNew) {
       if (t.id === 'meet' && !o.date) return toast('Укажите дату встречи'); b.disabled = true; if (UI.linkPoi) { const g = place(fromPoi(UI.linkPoi)); if (!await commit(g)) { b.disabled = false; return; } o.org = g.id; UI.linkPoi = null; } o.contacts = (o.contacts || []).filter(c => c.n || c.p); if (!o.contacts.length) delete o.contacts; if (has('cam')) { o.status = o.status || 'Работает'; const k = parseInt(o.keep, 10); if (k > 0 && k < 3700) o.keep = k; else delete o.keep; } if (has('access')) o.access = o.access || 'Свободный';
       try { for (const p of o.addP) await putPhoto({ id: uid(), obj: o.id, b: p.b }); for (const id of o.delP) await DB.run('photos', 'readwrite', s => s.delete(id)); } catch (e) { b.disabled = false; return toast('Фото не сохранились: проверьте свободное место'); }
       o.ph = (await photosOf(o.id)).length; o.addP = []; o.delP = []; if (!await commit(o)) { b.disabled = false; return; }
-      UI.dirtyForm = false; UI.draft = null; freeUrls(); if (!pass(o)) toast('Сохранено, но скрыто фильтром'); else toast('Сохранено'); showObj(o, true);
+      UI.dirtyForm = false; UI.draft = null; freeUrls(); if (!pass(o)) toast('Сохранено, но скрыто фильтром'); else toast('Сохранено'); showObj(o, true); if (isNew && t.id === 'meet' && o.time && S.set.sc) scRun(o).then(() => UI.sel === o.id && showObj(o));
     }
   }, has('cam') ? 'half' : '');
   cons(); lk(); ph(); if (o.ph) photosOf(o.id).then(p => { old = p.map(q => ({ id: q.id, u: purl(q.b) })); ph(); });
@@ -1114,6 +1243,7 @@ function form(o, isNew) {
     const el = e.target; if (el.id === 'lq') return e.type === 'input' ? lk(el.value) : undefined; UI.dirtyForm = true; if (el.id === 'lc') { if (el.value) o.con = el.value; else delete o.con; return; } if (el.id === 'pf') { if (e.type !== 'change') return; const fs = [...el.files]; for (const f of fs) { try { const b = await shrink(f); o.addP.push({ b, u: purl(b) }); } catch (x) { toast('Этот файл не открывается как фото'); } } return ph(); }
     if (el.dataset.c) { const [i, k] = el.dataset.c.split('.'); o.contacts[+i][k] = el.value.trim(); return; } const k = el.dataset.k; if (!k) return;
     if (k === 'tags') o.tags = [...new Set(el.value.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean))]; else o[k] = 'n' in el.dataset ? +el.value : el.value.trim();
+    if (k === 'walk') { if ($('#wd')) $('#wd').hidden = el.value !== 'no'; buildShapes(); }
     const l = body.querySelector(`[data-o=${k}]`); if (l) l.textContent = el.value; if ('n' in el.dataset) { place(o); buildShapes(); }
   };
   buildShapes(); fly({ x: o.xy[0], y: o.xy[1], z: o.z, d: has('cam') ? 380 : C.d }, 500, has('cam') ? .22 : .12);
@@ -1136,12 +1266,13 @@ async function showMore() {
   let ready = false; try { ready = !!(await caches.match('app.js')); } catch (e) { }
   open('Настройки', `<div class="seg">${[['auto', 'Как в системе'], ['light', 'День'], ['dark', 'Ночь']].map(([k, l]) => `<button data-a="th" data-v="${k}" class="${S.set.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${sw('mine', 'Мои объекты на карте')}${sw('labels', 'Подписи улиц и зданий')}${sw('poi', 'Места из OpenStreetMap')}${sw('vis', 'Обзор камер с учётом зданий')}${sw('shadow', 'Тени зданий')}
+    <h3>Календарь</h3><p class="m s">${S.set.sc ? 'Новые встречи сразу отправляются в календарь через команду «' + SC + '».' : 'Можно настроить, чтобы новая встреча сразу попадала в календарь, без Safari.'}</p><button class="btn" data-a="calset">${ic('cal', 20)}${S.set.sc ? 'Настройка команды' : 'Настроить'}</button>
     <h3>Защита</h3>${!CR ? '<p class="m s">Шифрование здесь недоступно.</p>' : !LOCK ? `<p class="m s">Сейчас данные не зашифрованы. PIN-код закроет объекты, контакты, фото, журнал и резервные копии.</p><button class="btn p" data-a="pinon">${ic('lock', 20)}Включить PIN-код</button>` : `<p class="m s">Данные зашифрованы.</p><button class="tg${LOCK.bio ? ' on' : ''}" data-a="bio" role="switch" aria-checked="${!!LOCK.bio}">Вход по Face ID<i></i></button><span class="lab" style="margin-top:12px">Блокировать после сворачивания</span><div class="seg">${[[0, 'Сразу'], [60, '1 мин'], [300, '5 мин']].map(([k, l]) => `<button data-a="auto" data-v="${k}" class="${LOCK.auto === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="row"><button class="btn w" data-a="lockn">Заблокировать</button><button class="btn w" data-a="pinch">Сменить PIN</button><button class="btn w" data-a="code">Запасной код</button><button class="btn d w" data-a="pinoff">Отключить PIN</button></div>`}
     <h3>Резервная копия</h3><p class="m s">Объекты и фото хранятся только на этом iPhone. Если удалить приложение, они пропадут, поэтому сохраняйте копию в Файлы или iCloud. ${LOCK ? 'Копия зашифрована: на другом телефоне её откроет запасной код.' : 'Копия без PIN-кода не шифруется.'}</p><div class="row"><button class="btn p w" data-a="exp">Сохранить</button><label class="btn w">Загрузить<input type="file" id="imp" accept=".json,application/json"></label></div>
     ${S.types.length ? '<h3>Свои типы</h3>' + S.types.map(t => `<button class="li" data-a="et" data-v="${esc(t.id)}">${dotIcon(t)}<span><b>${esc(t.name)}</b></span>${ic('right', 20)}</button>`).join('') : ''}
     <h3>Карта</h3><p class="m s">Скачана ${new Date(S.map.date).toLocaleDateString('ru')}. Зданий: ${S.map.b.length.toLocaleString('ru')}, из них с известной высотой ${S.map.b.filter(b => !b.e).length.toLocaleString('ru')}. ${ready ? 'Приложение готово к работе без интернета.' : 'Приложение ещё не сохранилось для работы без интернета: откройте его один раз с сетью.'}</p><button class="btn" data-a="upd">Обновить карту</button>
-    <h3>Управление</h3><p class="m s">Один палец двигает карту. Двумя пальцами: развести — приблизить, повернуть — вращать, провести вверх или вниз — наклонить. Нажмите на здание, чтобы открыть его. Удерживайте палец, чтобы добавить объект.</p><p class="m s">Данные карты © участники OpenStreetMap, лицензия ODbL.</p>`, '', {
-    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll, pinon: () => setupPin().then(showMore), lockn: lockNow, auto: async v => { LOCK.auto = +v; await DB.set('lock', LOCK); showMore(); },
+    <h3>Управление</h3><p class="m s">Один палец двигает карту. Двумя пальцами: развести — приблизить, заметно повернуть — вращать карту. Наклон меняет только кнопка 2D/3D. Нажмите на здание, чтобы открыть его. Удерживайте палец, чтобы добавить объект.</p><p class="m s">Данные карты © участники OpenStreetMap, лицензия ODbL.</p>`, '', {
+    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll, calset: showCal, pinon: () => setupPin().then(showMore), lockn: lockNow, auto: async v => { LOCK.auto = +v; await DB.set('lock', LOCK); showMore(); },
     bio: async () => { if (LOCK.bio) { delete LOCK.bio; await DB.set('lock', LOCK); toast('Face ID отключён'); } else await bioSetup(); showMore(); },
     pinch: async () => { const raw = await askPin('Введите текущий PIN-код'); if (raw) { const p = await newPin(); if (p) { await wrapPin(LOCK, raw, p); await DB.set('lock', LOCK); toast('PIN-код изменён'); } } lockHide(); },
     code: async () => { const raw = await askPin('Введите PIN-код'); if (raw) { const L = { ...LOCK }, c = await wrapCode(L, raw); if (await showCode(c, true)) { LOCK = L; await DB.set('lock', LOCK); toast('Запасной код заменён'); } } lockHide(); },
@@ -1174,6 +1305,7 @@ function checkObj(o) {                                               // копи
   for (const k of ['title', 'desc', 'addr', 'cat', 'phone', 'site', 'hours', 'time', 'access', 'places', 'status', 'owner', 'email', 'floor']) if (s(o[k])) r[k] = s(o[k]); if (/^\d{4}-\d\d-\d\d$/.test(o.date || '')) r.date = o.date; if (col(o.color)) r.color = o.color;
   for (const [k, a, b, d] of [['dir', 0, 360, 0], ['fov', 10, 360, 70], ['range', 1, 1000, 40], ['height', 0, 300, 4]]) if (o.type === 'camera') r[k] = clamp(isFinite(o[k]) ? +o[k] : d, a, b);
   if (o.type === 'camera') { const k = parseInt(o.keep, 10), D = v => /^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '', H2 = v => /^\d\d:\d\d$/.test(v || '') ? v : ''; if (k > 0 && k < 3700) r.keep = k; if (Array.isArray(o.reqs)) r.reqs = o.reqs.filter(q => q && D(q.date)).map(q => ({ id: typeof q.id === 'string' && !q.id.includes('|') ? q.id.slice(0, 60) : uid(), t: +q.t || Date.now(), s: RS[q.s] ? q.s : 'new', date: q.date, a: H2(q.a), b: H2(q.b), until: D(q.until), x: s(q.x) || '', log: (Array.isArray(q.log) ? q.log : []).filter(l => l && RS[l.s]).map(l => ({ t: +l.t || Date.now(), s: l.s, w: s(l.w) || '', x: s(l.x) || '' })) })); }
+  if (/^(yes|no)$/.test(o.walk || '')) r.walk = o.walk; if (Number.isFinite(o.wide)) r.wide = clamp(o.wide, 2, 30);
   if (o.type === 'meet') { for (const [k, a, b] of [['dur', 5, 1440], ['rem', -1, 10080]]) if (Number.isFinite(o[k])) r[k] = clamp(o[k], a, b); if (MST[o.st]) r.st = o.st; if (s(o.cal)) r.cal = s(o.cal); if (!/^\d\d:\d\d$/.test(r.time || '')) delete r.time; }
   if (Array.isArray(o.tags)) r.tags = o.tags.map(s).filter(Boolean); if (Array.isArray(o.contacts)) r.contacts = o.contacts.map(c => ({ id: typeof c.id === 'string' ? c.id.slice(0, 60) : uid(), n: s(c.n) || '', r: s(c.r) || '', p: s(c.p) || '' })); return r;
 }
@@ -1265,7 +1397,7 @@ async function unlock() {                                            // не в�
 }
 function lockNow() {
   if (!LOCK || locked) return; if (!lockEl.hidden) return location.reload(); locked = true; $('#dlg').hidden = true; $('#view').hidden = true; $('#view').innerHTML = ''; document.activeElement && document.activeElement.blur();
-  busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
+  busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; if (UI.nav) navEnd(); UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
   return unlock();
 }
 let hidAt = 0; const cover = $('#cover');
@@ -1290,12 +1422,12 @@ function intro(update) {
   if (ios && !app && !update) { paint(`<h1>Установите на экран «Домой»</h1><ol><li>Нажмите «Поделиться» в Safari.</li><li>Выберите «На экран „Домой“».</li><li>Откройте «Кентрон 3D» с нового значка и скачайте карту там.</li></ol><p class="m s">У приложения со значка своя память: карта и объекты из Safari в него не перейдут.</p><button class="btn" data-a="skip">Попробовать в Safari</button>`); act = { skip: load }; } else load();
 }
 function start(m) {
-  S.map = m; WG = null; UI.route = null; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
+  S.map = m; navDirty(); UI.route = null; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
   const ids = new Map(m.b.map(b => [b.id, b])), lm = new Set(m.lm); S.inB = new Map(); S.bins = new Map(); const bin = (x, y) => { const k = Math.floor(x / LZ) + ':' + Math.floor(y / LZ); let l = S.bins.get(k); if (!l) S.bins.set(k, l = [[], []]); return l; };
   const nearB = (x, y) => { let r = findAt(m.b, GRID, x, y), bd = 6; if (!r) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of GRID.get(Math.floor(x / CELL + i) + ':' + Math.floor(y / CELL + j)) || []) { const b = m.b[k]; if (x < b.x[0] - 6 || x > b.x[2] + 6 || y < b.x[1] - 6 || y > b.x[3] + 6) continue; const q = b.r[0]; for (let n = 0; n < q.length; n += 2) { const d = segDist(x, y, q[n], q[n + 1], q[(n + 2) % q.length], q[(n + 3) % q.length]); if (d < bd) { bd = d; r = b; } } } return r && r.of ? ids.get(r.of) || r : r; }; S.nearB = nearB; S.poi = new Map(m.p.map(p => [p.id, p]));
-  for (const p of m.p) { if (p.s) continue; const b = p.bid ? ids.get(p.bid) : nearB(p.x, p.y); if (b) { p.b = b; if (!p.a) p.a = b.a; if (b.n === p.n && lm.has(b)) p.dup = 1; let l = S.inB.get(b); if (!l) S.inB.set(b, l = []); l.push(p); } }
+  for (const p of m.p) { if (p.s) continue; const b = p.bid ? ids.get(p.bid) : nearB(p.x, p.y); if (b) { p.b = b; if (!p.a && !p.o) p.a = b.a; if (b.n === p.n && lm.has(b)) p.dup = 1; let l = S.inB.get(b); if (!l) S.inB.set(b, l = []); l.push(p); } }
   S.big = m.p.filter(p => p.s > 12000 || p.c === 'm'); for (const p of m.p) if (!(p.s > 12000 || p.c === 'm')) bin(p.x, p.y)[0].push(p); for (const b of m.b) if (b.u) bin(b.c[0], b.c[1])[1].push(b);
-  settle(); buildGround(); buildCity(); buildShapes(); $('#ui').hidden = false; UI.catH = null; chrome(); resize();
+  settle(); buildGround(); buildCity(); buildShapes(); $('#ui').hidden = false; S.entB = new Map(); for (const [x, y] of m.e || []) { const b = nearB(x, y); if (b) { let l = S.entB.get(b); if (!l) S.entB.set(b, l = []); l.push([x, y]); } } UI.catH = null; chrome(); resize();
 }
 function settle() {                                                  // расставить организации и мои объекты по домам и этажам
   if (!S.map) return; S.objs.forEach(place); for (const [b, l] of S.inB) b.mf = Math.max(0, ...l.map(p => S.lv[p.id] ?? flo(p.lv) ?? 0)); for (const o of S.objs) if (o.type === 'org' && o.b) o.b.mf = Math.max(o.b.mf || 0, flo(o.floor) || 0);
@@ -1303,12 +1435,11 @@ function settle() {                                                  // расс
 }
 async function hello() {                                             // предложения после обновления: защита, затем свежая карта
   if (!LOCK && CR && !S.set.pinAsk) { const y = await ask('Закрыть данные PIN-кодом?', 'Объекты, контакты, фото и журнал будут зашифрованы. Включить можно и позже, в настройках.', 'Включить', 'Позже'); S.set.pinAsk = 1; saveSet(); if (y) await setupPin(); }
-  if (S.map.v !== 3 && navigator.onLine && await ask('Обновить карту?', 'Скачается только выбранный участок, со свежими организациями. Ваши объекты останутся на месте.', 'Обновить', 'Позже')) intro(true);
+  if (S.map.v !== 4 && navigator.onLine && await ask('Обновить карту?', 'Скачается весь центр: подробности для вашего участка, названия вокруг, дворы, арки и заборы для пеших маршрутов. Ваши объекты останутся на месте.', 'Обновить', 'Позже')) intro(true);
 }
 (async () => {
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !UI.draft && !UI.draw) location.reload(); }); }
   resize(); if (!initGL()) { document.body.innerHTML = '<p style="padding:40px 20px">Для трёхмерной карты нужна iOS 15 или новее.</p>'; return; }
   let map; try { await DB.open(); map = await DB.get('map'); Object.assign(S.set, await DB.get('settings')); LOCK = await DB.get('lock') || null; if (LOCK) { S.away = true; busy('Кентрон 3D'); } else await loadAll(); } catch (e) { toast('Память браузера недоступна. Выключите частный доступ.'); }
-  if (map && map.v !== 3 && !map.cut) { crop(map); DB.set('map', map).catch(() => { }); }
   theme(); requestAnimationFrame(loop); if (map) start(map); if (LOCK) await unlock(); if (map) hello(); else intro();
 })();
