@@ -302,7 +302,7 @@ const readObj = async r => r.e ? JSON.parse(td.decode(await unseal(MK, r.e, 'obj
 const putPhoto = async p => { const k = secret(), v = k ? { id: p.id, obj: p.obj, e: await seal(k, p.b, 'photo:' + p.id) } : { id: p.id, obj: p.obj, b: p.b }; return DB.run('photos', 'readwrite', s => s.put(v)); };
 const readPhoto = async r => r.e ? { id: r.id, obj: r.obj, b: await unseal(MK, r.e, 'photo:' + r.id) } : r;
 const setS = async (k, v) => { const m = secret(); return DB.set(k, m ? { e: await seal(m, te.encode(JSON.stringify(v)), 'kv:' + k) } : v); }, getS = async k => { const v = await DB.get(k); return v && v.e ? JSON.parse(td.decode(await unseal(MK, v.e, 'kv:' + k))) : v; };
-const S = { map: null, objs: [], types: [], floors: {}, lv: {}, bld: {}, cat: '', cf: {}, set: { theme: 'auto', shadow: true, labels: true, poi: true, mine: true, vis: true }, only: new Set(), tags: new Set(), photo: false, contact: false };
+const S = { map: null, objs: [], types: [], floors: {}, lv: {}, bld: {}, wait: [], cat: '', cf: {}, set: { theme: 'auto', shadow: true, labels: true, poi: true, mine: true, vis: true }, only: new Set(), tags: new Set(), photo: false, contact: false };
 const saveSet = () => DB.set('settings', S.set).catch(() => { });
 
 /* ───────── 6. Отрисовка WebGL ───────── */
@@ -751,7 +751,7 @@ const filtering = () => S.only.size || S.tags.size || S.photo || S.contact;
 const visible = () => S.cat ? S.objs.filter(o => UI.sel === o.id) : S.set.mine ? S.objs.filter(pass) : [];
 const byId = id => S.objs.find(o => o.id === id), orgOf = o => o.org ? byId(o.org) : null, camsOf = o => S.objs.filter(c => c.type === 'camera' && c.org === o.id), meetsOf = o => S.objs.filter(c => c.type === 'meet' && c.org === o.id);
 const callList = o => { const g = orgOf(o), l = (o.contacts || []).map(c => ({ ...c })); if (g) { const cs = (g.contacts || []).filter(c => !o.con || c.id === o.con); l.push(...cs.map(c => ({ ...c, org: g.title }))); if (g.phone && !(o.con && cs.length)) l.push({ n: g.title, r: 'Телефон организации', p: g.phone }); } return l; };
-const hay = o => { const g = orgOf(o); return [o.title, typeOf(o).name, o.desc, o.addr, o.cat, o.phone, o.email, o.site, o.owner, g && g.title, ...(o.tags || []), ...[...(o.contacts || []), ...(g && g.contacts || [])].flatMap(c => [c.n, c.r, c.p])].filter(Boolean).join(' ').toLowerCase(); };
+const hay = o => { const g = orgOf(o); return [o.title, typeOf(o).name, o.desc, o.addr, o.cat, o.phone, o.email, o.site, o.owner, g && g.title, ...(o.tags || []), ...[...(o.contacts || []), ...(g && g.contacts || [])].flatMap(c => [c.n, c.r, c.p, c.e])].filter(Boolean).join(' ').toLowerCase(); };
 /* Часы работы: из записи OSM (Mo-Fr 09:00-18:00) в русскую и обратно, плюс «открыто сейчас» */
 const DN = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], DR_ = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 function parseHours(v) {
@@ -855,7 +855,7 @@ function showList(focus) {
     <div class="chips">${chip('all', '', !filtering(), 'Все')}${allTypes().filter(t => cnt[t.id]).map(t => chip('type', t.id, S.only.has(t.id), `<i class="dot" style="background:${t.color}"></i>${esc(t.many || t.name)} ${cnt[t.id]}`)).join('')}${S.objs.some(o => o.ph) ? chip('photo', '', S.photo, 'С фото') : ''}${S.objs.some(o => (o.contacts || []).length) ? chip('contact', '', S.contact, 'С контактами') : ''}</div>
     ${tags.length ? `<div class="chips">${tags.map(t => chip('tag', t, S.tags.has(t), '#' + esc(t))).join('')}</div>` : ''}<div id="res"></div>`, '', {
     all: () => ACT.clear(), type: v => { S.only.has(v) ? S.only.delete(v) : S.only.add(v); refresh(); showList(); }, tag: v => { S.tags.has(v) ? S.tags.delete(v) : S.tags.add(v); refresh(); showList(); }, photo: () => { S.photo = !S.photo; refresh(); showList(); }, contact: () => { S.contact = !S.contact; refresh(); showList(); },
-    b: i => { const b = S.map.b[+i], q = words(UI.q); close(); showBuilding(b, { x: b.c[0], y: b.c[1], z: heightOf(b) }, true, ((S.bld[b.id] || {}).c || []).some(c => q.length && q.every(x => [c.r, c.n, c.p, c.e, c.x].join(' ').toLowerCase().includes(x))) ? 'about' : undefined); }, st: i => { const l = S.map.streets[+i].l, k = l[Math.floor(l.length / 2)]; close(); fly({ x: k[0], y: k[1], d: 900 }); }, p: i => { close(); showPoi(S.map.p[+i], true); }, add: () => pickType()
+    b: i => { const b = S.map.b[+i], q = words(UI.q); close(); showBuilding(b, { x: b.c[0], y: b.c[1], z: heightOf(b) }, true, ((S.bld[b.id] || {}).c || []).some(c => q.length && q.every(x => [c.r, c.n, c.p, c.e, c.x].join(' ').toLowerCase().includes(x))) ? 'about' : undefined); }, st: i => { const l = S.map.streets[+i].l, k = l[Math.floor(l.length / 2)]; close(); fly({ x: k[0], y: k[1], d: 900 }); }, p: i => { close(); showPoi(S.map.p[+i], true); }, add: () => pickType(), wait: showWait, wc: v => waitCard(v)
   }, 'tall');
   results(); UI.onInput = e => { if (e.target.id === 'q' && e.type === 'input') { UI.q = e.target.value; results(); } }; if (focus) $('#q').focus();
 }
@@ -872,6 +872,7 @@ function results() {
     st = rank(st, s => s.n, 6); bs = rank(bs, b => b.a && ok(b.a.toLowerCase()) ? b.a : b.n || b.a, 25); ps = rank(ps, p => p.n, 25);
     if (st.length + bs.length + ps.length) h += '<h3>На карте</h3>' + st.map(([s, i]) => li('st', i, gi('street'), s.n, 'Улица')).join('') + bs.map(([b, i]) => li('b', i, gi('org'), b.n || b.a, b.n ? b.a || 'Здание' : 'Здание')).join('') + ps.map(([p, i]) => li('p', i, gi('pin'), p.n, [p.o ? '' : p.k || POI[p.c], p.a].filter(Boolean).join(' · '))).join('');
   }
+  if (S.wait.length && !filtering()) { if (!w.length) h = li('wait', '', gi('list'), 'Без места на карте', 'Компаний из контактов: ' + S.wait.length) + h; else { const l = S.wait.filter(e => ok(waitHay(e))); if (l.length) h = '<h3>Контакты без места на карте</h3>' + l.slice(0, 30).map(e => li('wc', e.id, gi('org'), e.n, e.c.filter(c => ok([e.n, c.n, c.r, c.p, c.e].join(' ').toLowerCase())).slice(0, 3).map(c => c.n || c.p).join(', ') || men(e.c.length))).join('') + h; } }
   if (w.length) { const l = []; for (const [id, v] of Object.entries(S.bld)) { const c = (v.c || []).find(c => ok([c.r, c.n, c.p, c.e, c.x].join(' ').toLowerCase())); if (c) { const i = S.map.b.findIndex(b => b.id === id); if (i >= 0) l.push([i, c]); } } if (l.length) h += '<h3>Владельцы и управление</h3>' + l.slice(0, 30).map(([i, c]) => li('b', i, gi('home'), c.n || c.r, [c.n && c.r, S.map.b[i].n || S.map.b[i].a || 'Здание'].filter(Boolean).join(' · '))).join(''); }
   if (!h) h = w.length || filtering() ? '<p class="m">Ничего не нашлось. Проверьте написание или сбросьте фильтр.</p>' : `<p class="m">Здесь появятся ваши организации, камеры и заметки. Нажмите «Добавить» или удерживайте палец на нужном месте карты.</p><button class="btn p" data-a="add">${ic('plus')}Добавить объект</button>`;
   $('#res').innerHTML = h;
@@ -900,7 +901,8 @@ const siteLink = v => `<a href="${esc(/^https?:\/\//i.test(v) ? v : 'https://' +
 const hoursHtml = v => { const l = openLabel(v), n = openNow(v); return (l ? `<b class="${n.on ? 'ok' : 'm'}">${l}</b><br>` : '') + esc(hoursText(v)); };
 const goBtn = `<button class="btn p" style="width:100%;margin:4px 0 12px" data-a="nav">${ic('walk', 20)}Как дойти</button>`;
 const callBtns = (v, n) => { const p = splitTel(v)[0] || v, w = waNum(p); return !p ? '<span class="m s">нет номера</span>' : (w ? `<a class="rb wa" href="${waUrl(w)}" aria-label="Написать в WhatsApp: ${esc(n)}">${ic('chat', 20)}<small>WA</small></a>` : '') + `<a class="rb" href="tel:${esc(p.replace(/[^\d+*#]/g, ''))}" aria-label="Позвонить: ${esc(n)}">${ic('phone', 22)}</a>`; };
-const callRow = c => `<div class="li call"><span><b>${esc(c.n || c.r)}</b><span class="m s">${esc([c.n && c.r, c.org].filter(Boolean).join(' · '))}</span>${c.p ? `<span class="s">${esc(splitTel(c.p)[0] || c.p)}</span>` : ''}</span>${callBtns(c.p, c.n || c.r)}</div>`;
+const callRow = c => { const l = splitTel(c.p); return (l.length > 1 ? l : [c.p]).map((p, i) => callOne({ ...c, p, e: i ? '' : c.e })).join(''); };
+const callOne = c => `<div class="li call"><span><b>${esc(c.n || c.r)}</b><span class="m s">${esc([c.n && c.r, c.org].filter(Boolean).join(' · '))}</span>${c.p ? `<span class="s">${esc(splitTel(c.p)[0] || c.p)}</span>` : ''}${c.e ? `<a class="s" style="display:block;overflow-wrap:anywhere" href="mailto:${esc(String(c.e).split(/[;,]/)[0])}">${esc(c.e)}</a>` : ''}</span>${callBtns(c.p, c.n || c.r)}</div>`;
 const findLink = (n, a) => `<a class="btn w" style="margin:6px 0 10px;width:100%" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([n, a, 'Ереван телефон часы работы'].filter(Boolean).join(' '))}">${ic('search', 20)}Найти в интернете</a>`;
 const floorPick = (b, cur) => { const n = Math.min(40, Math.max(floorsOf(b) + (b.e && !S.floors[b.id] ? 3 : 0), cur || 0)); return `<span class="lab">${cur == null ? 'Этаж не указан. Выберите:' : 'Этаж'}</span><div class="chips fl">${[-1, ...Array.from({ length: n }, (_, i) => i + 1)].map(i => `<button class="chip${i === cur ? ' on' : ''}" data-a="fl" data-v="${i}" aria-pressed="${i === cur}" aria-label="Этаж ${i}">${i}</button>`).join('')}</div>`; };
 const showChip = () => { const c = body.querySelector('.fl .on'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 120; };
@@ -1299,24 +1301,25 @@ async function showMore() {
     ${sw('mine', 'Мои объекты на карте')}${sw('labels', 'Подписи улиц и зданий')}${sw('poi', 'Места из OpenStreetMap')}${sw('vis', 'Обзор камер с учётом зданий')}${sw('shadow', 'Тени зданий')}
     <h3>Календарь</h3><p class="m s">${S.set.sc ? 'Новые встречи сразу отправляются в календарь через команду «' + SC + '».' : 'Можно настроить, чтобы новая встреча сразу попадала в календарь, без Safari.'}</p><button class="btn" data-a="calset">${ic('cal', 20)}${S.set.sc ? 'Настройка команды' : 'Настроить'}</button>
     <h3>Защита</h3>${!CR ? '<p class="m s">Шифрование здесь недоступно.</p>' : !LOCK ? `<p class="m s">Сейчас данные не зашифрованы. PIN-код закроет объекты, контакты, фото, журнал и резервные копии.</p><button class="btn p" data-a="pinon">${ic('lock', 20)}Включить PIN-код</button>` : `<p class="m s">Данные зашифрованы.</p><button class="tg${LOCK.bio ? ' on' : ''}" data-a="bio" role="switch" aria-checked="${!!LOCK.bio}">Вход по Face ID<i></i></button><span class="lab" style="margin-top:12px">Блокировать после сворачивания</span><div class="seg">${[[0, 'Сразу'], [60, '1 мин'], [300, '5 мин']].map(([k, l]) => `<button data-a="auto" data-v="${k}" class="${LOCK.auto === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="row"><button class="btn w" data-a="lockn">Заблокировать</button><button class="btn w" data-a="pinch">Сменить PIN</button><button class="btn w" data-a="code">Запасной код</button><button class="btn d w" data-a="pinoff">Отключить PIN</button></div>`}
+    <h3>Контакты iPhone</h3><p class="m s">Перенесёт контакты, у которых указана компания. В «Контактах» откройте «Списки», удерживайте «Все контакты», нажмите «Экспортировать» и сохраните в «Файлы». Потом выберите этот файл здесь. Данные остаются на телефоне.</p><label class="btn">${ic('plus', 20)}Загрузить контакты<input type="file" id="vcf" accept=".vcf,text/vcard,text/x-vcard"></label>${S.wait.length ? `<button class="li" data-a="wait"><span><b>Без места на карте</b><span class="m s">Компаний: ${S.wait.length}</span></span>${ic('right', 20)}</button>` : ''}
     <h3>Резервная копия</h3><p class="m s">Объекты и фото хранятся только на этом iPhone. Если удалить приложение, они пропадут, поэтому сохраняйте копию в Файлы или iCloud. ${LOCK ? 'Копия зашифрована: на другом телефоне её откроет запасной код.' : 'Копия без PIN-кода не шифруется.'}</p><div class="row"><button class="btn p w" data-a="exp">Сохранить</button><label class="btn w">Загрузить<input type="file" id="imp" accept=".json,application/json"></label></div>
     ${S.types.length ? '<h3>Свои типы</h3>' + S.types.map(t => `<button class="li" data-a="et" data-v="${esc(t.id)}">${dotIcon(t)}<span><b>${esc(t.name)}</b></span>${ic('right', 20)}</button>`).join('') : ''}
     <h3>Карта</h3><p class="m s">Скачана ${new Date(S.map.date).toLocaleDateString('ru')}. Зданий: ${S.map.b.length.toLocaleString('ru')}, из них с известной высотой ${S.map.b.filter(b => !b.e).length.toLocaleString('ru')}. ${ready ? 'Приложение готово к работе без интернета.' : 'Приложение ещё не сохранилось для работы без интернета: откройте его один раз с сетью.'}</p><button class="btn" data-a="upd">Обновить карту</button>
     <h3>Управление</h3><p class="m s">Один палец двигает карту. Двумя пальцами: развести — приблизить, заметно повернуть — вращать карту. Наклон меняет только кнопка 2D/3D. Нажмите на здание, чтобы открыть его. Удерживайте палец, чтобы добавить объект.</p><p class="m s">Данные карты © участники OpenStreetMap, лицензия ODbL.</p>`, '', {
-    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll, calset: showCal, pinon: () => setupPin().then(showMore), lockn: lockNow, auto: async v => { LOCK.auto = +v; await DB.set('lock', LOCK); showMore(); },
+    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll, wait: showWait, calset: showCal, pinon: () => setupPin().then(showMore), lockn: lockNow, auto: async v => { LOCK.auto = +v; await DB.set('lock', LOCK); showMore(); },
     bio: async () => { if (LOCK.bio) { delete LOCK.bio; await DB.set('lock', LOCK); toast('Face ID отключён'); } else await bioSetup(); showMore(); },
     pinch: async () => { const raw = await askPin('Введите текущий PIN-код'); if (raw) { const p = await newPin(); if (p) { await wrapPin(LOCK, raw, p); await DB.set('lock', LOCK); toast('PIN-код изменён'); } } lockHide(); },
     code: async () => { const raw = await askPin('Введите PIN-код'); if (raw) { const L = { ...LOCK }, c = await wrapCode(L, raw); if (await showCode(c, true)) { LOCK = L; await DB.set('lock', LOCK); toast('Запасной код заменён'); } } lockHide(); },
     pinoff: async () => { const raw = await askPin('Введите PIN-код'); lockHide(); if (raw && await ask('Отключить PIN-код?', 'Данные на телефоне и новые резервные копии перестанут шифроваться.', 'Отключить')) { LOCK.off = 1; await DB.set('lock', LOCK); await finishOff(); toast('PIN-код отключён'); showMore(); } },
     upd: async () => { if (!navigator.onLine) return toast('Нужен интернет'); if (await ask('Обновить карту?', 'Скачается свежая карта. Ваши объекты останутся на месте.', 'Обновить')) { close(); intro(true); } }
   }, 'tall');
-  UI.onInput = e => { if (e.target.id === 'imp' && e.type === 'change' && e.target.files[0]) importAll(e.target.files[0]); };
+  UI.onInput = e => { if (e.target.id === 'imp' && e.type === 'change' && e.target.files[0]) importAll(e.target.files[0]); if (e.target.id === 'vcf' && e.type === 'change' && e.target.files[0]) importVcf(e.target.files[0]); };
 }
 const b64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(new Blob([b])); });
 const unb64 = v => Uint8Array.from(atob(v), c => c.charCodeAt(0));
 async function exportAll() {
   const photos = []; for (const r of await DB.run('photos', 'readonly', s => s.getAll())) { const p = await readPhoto(r); photos.push({ id: p.id, obj: p.obj, b: await b64(p.b) }); }
-  let txt = JSON.stringify({ app: 'kentron3d', v: 1, types: S.types, floors: S.floors, lv: S.lv, bld: S.bld, objs: S.objs.map(plain), photos });
+  let txt = JSON.stringify({ app: 'kentron3d', v: 1, types: S.types, floors: S.floors, lv: S.lv, bld: S.bld, wait: S.wait, objs: S.objs.map(plain), photos });
   if (secret()) { const e = await seal(MK, te.encode(txt), 'backup'), L = LOCK; txt = JSON.stringify({ app: 'kentron3d', v: 2, iv: await b64(e.iv), ct: await b64(e.ct), rs: await b64(L.rs), rit: L.rit, riv: await b64(L.rec.iv), rct: await b64(L.rec.ct) }); }
   await giveFile(new File([txt], `kentron3d-${iso(new Date())}.json`, { type: 'application/json' }));
 }
@@ -1338,7 +1341,7 @@ function checkObj(o) {                                               // копи
   if (o.type === 'camera') { const k = parseInt(o.keep, 10), D = v => /^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '', H2 = v => /^\d\d:\d\d$/.test(v || '') ? v : ''; if (k > 0 && k < 3700) r.keep = k; if (Array.isArray(o.reqs)) r.reqs = o.reqs.filter(q => q && D(q.date)).map(q => ({ id: typeof q.id === 'string' && !q.id.includes('|') ? q.id.slice(0, 60) : uid(), t: +q.t || Date.now(), s: RS[q.s] ? q.s : 'new', date: q.date, a: H2(q.a), b: H2(q.b), until: D(q.until), x: s(q.x) || '', log: (Array.isArray(q.log) ? q.log : []).filter(l => l && RS[l.s]).map(l => ({ t: +l.t || Date.now(), s: l.s, w: s(l.w) || '', x: s(l.x) || '' })) })); }
   if (/^(yes|no)$/.test(o.walk || '')) r.walk = o.walk; if (Number.isFinite(o.wide)) r.wide = clamp(o.wide, 2, 30);
   if (o.type === 'meet') { for (const [k, a, b] of [['dur', 5, 1440], ['rem', -1, 10080]]) if (Number.isFinite(o[k])) r[k] = clamp(o[k], a, b); if (MST[o.st]) r.st = o.st; if (s(o.cal)) r.cal = s(o.cal); if (!/^\d\d:\d\d$/.test(r.time || '')) delete r.time; }
-  if (Array.isArray(o.tags)) r.tags = o.tags.map(s).filter(Boolean); if (Array.isArray(o.contacts)) r.contacts = o.contacts.map(c => ({ id: typeof c.id === 'string' ? c.id.slice(0, 60) : uid(), n: s(c.n) || '', r: s(c.r) || '', p: s(c.p) || '' })); return r;
+  if (Array.isArray(o.tags)) r.tags = o.tags.map(s).filter(Boolean); if (Array.isArray(o.contacts)) r.contacts = o.contacts.map(c => ({ id: typeof c.id === 'string' ? c.id.slice(0, 60) : uid(), n: s(c.n) || '', r: s(c.r) || '', p: s(c.p) || '', ...(s(c.e) ? { e: s(c.e) } : {}) })); return r;
 }
 async function importAll(file) {
   try {
@@ -1347,11 +1350,120 @@ async function importAll(file) {
     for (const t of d.types || []) if (t && typeof t.id === 'string' && /^c\w+$/.test(t.id) && t.name && /^#[0-9a-f]{6}$/i.test(t.color)) { const n = { id: t.id, name: String(t.name).slice(0, 80), many: String(t.name).slice(0, 80), icon: IC[t.icon] ? t.icon : 'pin', color: t.color, geom: 'point', org: !!t.org, f: ['date'] }; S.types = [...S.types.filter(x => x.id !== n.id), TF(n)]; }
     await setS('types', S.types); for (const [k, v] of Object.entries(d.floors || {})) if (+v > 0 && +v <= 60) S.floors[k] = +v; await setS('floors', S.floors); for (const [k, v] of Object.entries(d.lv || {})) if (/^[nwr][\d.]+$/.test(k) && Number.isInteger(v) && v >= -5 && v <= 60 && v) S.lv[k] = v; await setS('lv', S.lv);
     const s5 = v => typeof v === 'string' ? v.slice(0, 3000) : ''; for (const [k, v] of Object.entries(d.bld || {})) if (/^[wr][\d.]+$/.test(k) && v && Array.isArray(v.c)) S.bld[k] = { c: v.c.filter(c => c && typeof c === 'object').slice(0, 50).map(c => ({ id: s5(c.id).slice(0, 60) || uid(), r: s5(c.r), n: s5(c.n), p: s5(c.p), e: s5(c.e), x: s5(c.x) })) }; await setS('bld', S.bld);
+    for (const w of Array.isArray(d.wait) ? d.wait.slice(0, 5000) : []) if (w && typeof w.n === 'string' && Array.isArray(w.c)) { const n = { id: s5(w.id).slice(0, 60) || uid(), n: s5(w.n), a: s5(w.a), c: w.c.filter(c => c && typeof c === 'object').slice(0, 500).map(c => ({ id: s5(c.id).slice(0, 60) || uid(), n: s5(c.n), r: s5(c.r), p: s5(c.p), ...(c.e ? { e: s5(c.e) } : {}) })) }; S.wait = [...S.wait.filter(x => x.id !== n.id), n]; } await setS('wait', S.wait);
     for (const p of d.photos || []) if (p && typeof p.b === 'string') await putPhoto({ id: String(p.id), obj: String(p.obj), b: unb64(p.b).buffer });
     for (const o of os) { await putObj(o); S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } settle(); buildCity(); close(); refresh(); toast(`Загружено объектов: ${os.length}`);
   } catch (e) { toast('Это не файл резервной копии Кентрон 3D'); }
 }
 
+/* ───────── Контакты из телефонной книги iPhone ─────────
+   Safari не даёт приложению читать «Контакты», поэтому их выгружают файлом .vcf. Файл читается на телефоне и никуда не отправляется. */
+function parseVcf(txt) {
+  const out = []; let c = null; const lines = txt.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/), un = v => v.replace(/\\n/gi, '\n').replace(/\\([,;:\\])/g, '$1').trim();
+  const parts = v => { const r = ['']; for (let i = 0; i < v.length; i++) { if (v[i] === '\\') r[r.length - 1] += v[i] + (v[++i] || ''); else if (v[i] === ';') r.push(''); else r[r.length - 1] += v[i]; } return r.map(un); };
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(?:([\w-]+)\.)?([\w-]+)((?:;[^:"]*(?:"[^"]*")?)*):/); if (!m) continue; const K = m[2].toUpperCase(), P = m[3].toUpperCase(), use = /^(BEGIN|END|N|FN|ORG|TITLE|TEL|EMAIL|ADR|X-ABLABEL|X-ABSHOWAS)$/.test(K); let l = [lines[i].slice(m[0].length)];
+    const qp = /QUOTED-PRINTABLE/.test(P); while (i + 1 < lines.length && (/^[ \t]/.test(lines[i + 1]) || (qp && /=$/.test(l[l.length - 1])))) { i++; if (use) { if (qp) l[l.length - 1] = l[l.length - 1].replace(/=$/, ''); l.push(qp ? lines[i].replace(/^[ \t]/, '') : lines[i].slice(1)); } }
+    if (!use) continue; let v = l.join(''); if (qp) try { v = decodeURIComponent(v.replace(/%/g, '%25').replace(/=([0-9A-F]{2})/gi, '%$1')); } catch (e) { }
+    if (K === 'BEGIN') { c = { tel: [], em: [], ad: [], lb: {} }; continue; } if (!c) continue;
+    if (K === 'END') { for (const a of c.ad) { const b = c.lb[a.g] || ''; if (b) a.home = /home|дом/i.test(b) && !/work|раб/i.test(b); } out.push(c); c = null; }
+    else if (K === 'N') { const p = parts(v); c.nm = [p[0], p[1], p[2]].filter(Boolean).join(' '); } else if (K === 'FN') c.fn = un(v); else if (K === 'ORG') { const p = parts(v); c.org = p[0].replace(/\s+/g, ' '); c.dep = p.slice(1).filter(Boolean).join(', '); }
+    else if (K === 'TITLE') c.job = un(v); else if (K === 'TEL') { const t = un(v).replace(/^tel:/i, ''); if (t.replace(/\D/g, '').length > 2 && !/FAX/.test(P)) c.tel.push(t); } else if (K === 'EMAIL') c.em.push(un(v)); else if (K === 'X-ABLABEL') c.lb[m[1]] = v; else if (K === 'X-ABSHOWAS') c.co = /COMPANY/i.test(v);
+    else if (K === 'ADR') { const p = parts(v), s = [p[2], p[1]].filter(Boolean).join(' ').replace(/\s*\n\s*/g, ', '); if (s) c.ad.push({ s, city: p[3] || '', g: m[1], home: /HOME/.test(P) }); }
+  }
+  return out;
+}
+/* Одно и то же имя по-русски, по-армянски и по-английски сводится к общей записи: Абовян, Աբովյան, Abovyan */
+const HYL = { ա: 'a', բ: 'b', գ: 'g', դ: 'd', ե: 'e', զ: 'z', է: 'e', ը: 'y', թ: 't', ժ: 'zh', ի: 'i', լ: 'l', խ: 'kh', ծ: 'ts', կ: 'k', հ: 'h', ձ: 'dz', ղ: 'gh', ճ: 'ch', մ: 'm', յ: 'y', ն: 'n', շ: 'sh', ո: 'o', չ: 'ch', պ: 'p', ջ: 'j', ռ: 'r', ս: 's', վ: 'v', տ: 't', ր: 'r', ց: 'ts', ւ: 'v', փ: 'p', ք: 'k', և: 'ev', օ: 'o', ֆ: 'f' };
+const RUL = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+const sk = s => [...String(s || '').toLowerCase().replace(/ու/g, 'u')].map(c => HYL[c] ?? RUL[c] ?? c).join('').replace(/dzh/g, 'j').replace(/zh/g, 'j').replace(/kh|x/g, 'h').replace(/gh/g, 'g').replace(/dz/g, 'z').replace(/ts|tz|ch/g, 'c').replace(/sh/g, 's').replace(/ck|q/g, 'k').replace(/w/g, 'v').replace(/y/g, 'i').replace(/[^\p{L}\p{N}]/gu, '').replace(/(\D)\1+/gu, '$1');
+const skw = s => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), skSet = s => new Set(s.split(' ').map(sk));
+const STOPW = skSet('ул улица улицы ulica ulitsa str street st пр просп проспект prospect ave avenue pr pog poghota փ փող փողոց փողոցի պ պող պողոտա пер переулок lane նրբանցք пл площадь square հրապարակ д дом house bld building շ շենք տուն tun г город city ք քաղաք yerevan erevan ереван երևան երեւան armenia армения հայաստան рядом возле'), FLATW = skSet('кв квартира apt apartment ap flat բն բնակարան бн офис оф office off գրասենյակ этаж эт floor fl հարկ hark подъезд под մուտք комн каб room'), LEGAL = skSet('ооо оао зао ао пао ип llc ltd cjsc ojsc jsc inc co company компания սպը ՍՊԸ փբը ՓԲԸ բբը ԲԲԸ աձ ԱՁ ԱԿ');
+const nameW = s => { const l = skw(s).map(sk).filter(Boolean), r = l.filter(w => !LEGAL.has(w)); return r.length ? r : l; }, nameK = s => nameW(s).join('');
+const houseN = v => { const m = String(v).match(/^\D{0,2}(\d+(?:\/\d+)*)[-\s]*(\p{L}?)$/u); return m ? m[1] + ({ a: 'a', b: 'b' }[sk(m[2])] || sk(m[2])) : ''; };
+let AIX = null, AIM = null;
+function addrIndex() {                                               // улица → слова её названия на всех языках и дома
+  if (AIX && AIM === S.map) return AIX; const by = new Map(), q = new Map(S.map.streets.map(s => [s.n, s.q]));
+  for (const b of S.map.b) { if (b.of || !b.a) continue; const i = b.a.lastIndexOf(', '), s = i > 0 ? b.a.slice(0, i) : '', h = i > 0 ? houseN(b.a.slice(i + 2)) : ''; if (!h) continue; let e = by.get(s); if (!e) { const f = t => [...new Set(skw(t).map(sk).filter(w => w.length > 1 && !STOPW.has(w)))]; by.set(s, e = { n: s, own: f(s).length, w: f(s + ' ' + (q.get(s) || '')), h: new Map() }); } if (!e.h.has(h)) e.h.set(h, b); }
+  AIM = S.map; return AIX = [...by.values()];
+}
+const near2 = (a, b) => a === b || (Math.min(a.length, b.length) > 3 && Math.abs(a.length - b.length) < 4 && (() => { const k = Math.max(4, Math.min(a.length, b.length) - 1); return a.slice(0, k) === b.slice(0, k); })());
+function findAddr(s) {                                               // { b, rough } — дом найден; { l } — подходит несколько
+  const t = String(s || '').replace(/(\d)\s*[\/\\]\s*(\d)/g, '$1/$2').split(/[\s,;.()"«»№#]+/).filter(Boolean), ws = []; let h = '', skip = false;
+  for (let i = 0; i < t.length; i++) { const x = t[i], k = sk(x); if (/^\d/.test(x)) { if (skip) { skip = false; continue; } if (/^(00|37)\d\d$/.test(x)) continue; const nx = t[i + 1]; if (nx && FLATW.has(sk(nx)) && h) { i++; continue; } if (!h) { h = houseN(x); if (h && /\d$/.test(h) && nx && /^\p{L}$/u.test(nx)) { h = houseN(x + nx); i++; } } continue; } skip = FLATW.has(k) && !!k; if (skip || STOPW.has(k) || k.length < 2) continue; for (const w of x.split('-')) { const z = sk(w); if (z.length > 1) ws.push(z); } }
+  if (!h || !ws.length) return null; const base = h.match(/^\d+/)[0]; let st = addrIndex().filter(e => ws.every(w => e.w.some(v => near2(w, v)))); if (!st.length) return null; const full = st.filter(e => e.own === ws.length); if (full.length) st = full;
+  let l = st.map(e => e.h.get(h)).filter(Boolean); if (l.length === 1) return { b: l[0] }; if (l.length) return { l }; if (h === base) return null; l = st.map(e => e.h.get(base)).filter(Boolean); return l.length === 1 ? { b: l[0], rough: 1 } : l.length ? { l } : null;
+}
+function namesake(org) {                                             // места карты с таким же и с похожим названием
+  const w = nameW(org), key = w.join(''), same = [], like = []; if (key.length < 2) return { same, like }; const gen = new Set(Object.values(KIND).map(nameK)).has(key);
+  for (const p of S.map.p) { if (p.s > 0 || !p.id) continue; if (!p.kw) p.kw = ' ' + nameW(p.q).join(' ') + ' '; if (!p.kw.includes(' ' + w.join(' ') + ' ')) { if (!(key.length > 4 && nameK(p.n) === key)) continue; same.push(p); continue; } (!gen && w.length >= nameW(p.n).length ? same : like).push(p); }
+  return { same, like };
+}
+const digits = p => String(p || '').replace(/\D/g, '').slice(-8), sameMan = (a, b) => { const x = splitTel(a.p).map(digits), y = splitTel(b.p).map(digits); return x.length && y.length ? x.some(v => y.includes(v)) : sk(a.n) === sk(b.n); };
+const mergeMen = (to, from) => { let n = 0; for (const c of from) if (!to.some(x => sameMan(x, c))) { to.push(c); n++; } return n; };
+function planVcf(cards, home) {
+  const by = new Map(), st = { all: cards.length, no: 0, home: 0 };
+  for (const c of cards) {
+    if (!c.org) { st.no++; continue; } const k = nameK(c.org) || c.org.toLowerCase(), n = c.nm || (c.fn && nameK(c.fn) !== k ? c.fn : ''), tel = [...new Map(c.tel.map(t => [digits(t), t])).values()].join('; '); if (!n && !tel && !c.em.length) { st.no++; continue; }
+    let g = by.get(k); if (!g) by.set(k, g = { n: c.org, l: [] }); const hm = c.ad.filter(a => a.home); if (hm.length) st.home++; const ad = c.ad.filter(a => home || !a.home);
+    g.l.push({ c: { id: uid(), n: n || '', r: [c.job, c.dep].filter(Boolean).join(', ') || (n ? '' : 'Общий номер'), p: tel, ...(c.em.length ? { e: c.em.join('; ') } : {}) }, ad });
+  }
+  const rows = [];
+  for (const g of by.values()) {
+    const key = nameK(g.n), mine = S.objs.filter(o => isO(o) && o.p && nameK(o.title) === key), ns = namesake(g.n), at = new Map(), rest = [];
+    const put = (id, t, c) => { let e = at.get(id); if (!e) at.set(id, e = { n: g.n, ...t, l: [] }); e.l.push(c); };
+    for (const m of g.l) {
+      let done = false; for (const a of m.ad) { if (a.city && !/erevan/.test(sk(a.city))) continue; const f = findAddr(a.s); if (!f || !f.b) continue; const b = f.b, dist = q => Math.hypot(q[0] - b.c[0], q[1] - b.c[1]), o = mine.find(o => o.b === b || dist(o.xy) < 40), p = !o && ns.same.filter(p => p.b === b || dist([p.x, p.y]) < 40)[0]; if (o) put('o' + o.id, { o }, m.c); else if (p) p.own ? put('o' + p.own.id, { o: p.own }, m.c) : put('p' + p.id, { p }, m.c); else put('b' + b.id, { b, rough: f.rough, addr: a.s }, m.c); done = true; break; }
+      if (!done) rest.push(m);
+    }
+    if (rest.length) { const only = at.size === 1 ? [...at.values()][0] : at.size ? null : mine.length === 1 ? { o: mine[0] } : !mine.length && ns.same.length === 1 ? (ns.same[0].own ? { o: ns.same[0].own } : { p: ns.same[0] }) : null, far = rest.filter(m => m.ad.length && !(only && only.l)), free = only ? rest.filter(m => !far.includes(m)) : []; if (free.length) { const id = only.o ? 'o' + only.o.id : only.p ? 'p' + only.p.id : 'b' + only.b.id; for (const m of free) put(id, only, m.c); } const w = only ? far : rest; if (w.length) { const as = [...new Set(w.flatMap(m => m.ad.map(a => a.s + (a.city && !/erevan/.test(sk(a.city)) ? ', ' + a.city : ''))))]; const f = as[0] && findAddr(as[0]), out = as[0] && !w.some(m => m.ad.some(a => !a.city || /erevan/.test(sk(a.city)))); at.set('w', { n: g.n, w: 1, addr: as[0] || '', why: out ? 'Адрес не в Ереване' : f && f.l ? 'Подходит несколько домов, выберите потом' : as[0] ? 'Адрес не найден на карте' : ns.same.length + mine.length > 1 ? 'На карте таких несколько, выберите потом' : 'Адрес не указан', l: w.map(m => m.c) }); } }
+    rows.push(...at.values());
+  }
+  return { rows: rows.sort((a, b) => (a.w || 0) - (b.w || 0) || a.n.localeCompare(b.n, 'ru')), st };
+}
+const men = n => n + ' ' + plural(n, 'контакт', 'контакта', 'контактов');
+async function importVcf(file) {
+  let cards; try { cards = parseVcf(await file.text()); } catch (e) { cards = []; } if (!cards.length) return toast('В этом файле нет контактов. Нужен файл .vcf из «Контактов»'); if (!cards.some(c => c.org)) return toast('В этом файле ни у одного контакта не указана компания');
+  let home = false, plan, off = new Set(); const key = r => (r.w ? 'w' : r.o ? 'o' + r.o.id : r.p ? 'p' + r.p.id : 'b' + r.b.id) + '|' + r.n;
+  const sub = r => r.w ? r.why + (r.addr ? ': ' + r.addr : '') : r.o ? 'К вашей организации' + (r.o.addr ? ': ' + r.o.addr : '') : r.p ? 'Есть на карте' + (r.p.a || r.p.b && r.p.b.a ? ': ' + (r.p.a || r.p.b.a) : '') : 'По адресу: ' + r.b.a + (r.rough ? ' (номер дома примерный)' : '');
+  const draw = () => {
+    plan = planVcf(cards, home); const { rows, st } = plan, on = rows.filter(r => !off.has(key(r))), n = on.reduce((s, r) => s + r.l.length, 0), y = body.scrollTop;
+    const sec = (t, l) => l.length ? `<h3>${t}: ${l.length}</h3>` + l.map(r => { const i = rows.indexOf(r); return `<button class="tg${off.has(key(r)) ? '' : ' on'}" data-a="t" data-v="${i}" role="switch" aria-checked="${!off.has(key(r))}" style="padding:8px 0"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(r.n)}</b><br><span class="m s">${esc(men(r.l.length) + ' · ' + sub(r))}</span></span><i></i></button>`; }).join('') : '';
+    open('Перенести контакты', `<p class="m">В файле контактов: ${st.all}. С компанией: ${st.all - st.no}. Остальные не переносятся.</p>${st.home ? `<button class="tg${home ? ' on' : ''}" data-a="home" role="switch" aria-checked="${home}"><span>Брать адреса с пометкой «домашний»<br><span class="m s">Таких контактов: ${st.home}. Включите, если под ней записан адрес компании.</span></span><i></i></button>` : ''}<button class="btn" data-a="all" style="margin:12px 0 0">${off.size ? 'Выбрать все' : 'Снять все'}</button>${sec('Встанут на карту', rows.filter(r => !r.w))}${sec('Без места на карте', rows.filter(r => r.w))}`, `<button class="btn" data-a="close">Отмена</button><button class="btn p w" data-a="ok"${n ? '' : ' disabled'}>Перенести: ${n}</button>`, {
+      home: () => { home = !home; off = new Set(); draw(); }, t: v => { const k = key(rows[+v]); off.has(k) ? off.delete(k) : off.add(k); draw(); }, all: () => { off = off.size ? new Set() : new Set(rows.map(key)); draw(); },
+      ok: async (v, b) => { b.disabled = true; try { await takeVcf(on); } catch (e) { b.disabled = false; toast('Не удалось сохранить: проверьте свободное место'); } }
+    }, 'tall'); body.scrollTop = y;
+  };
+  draw();
+}
+const spotIn = (b, k) => { const n = S.objs.filter(o => isO(o) && o.b === b).length + k, a = n * 2.4, r = n ? 3 : 0; return [b.c[0] + r * Math.cos(a), b.c[1] + r * Math.sin(a)]; };
+const makeOrg = (n, b, xy) => ({ id: uid(), type: 'org', t: Date.now(), p: toLL(...xy), addr: b && b.a || nearAddr(...xy) || '', title: n });
+async function takeVcf(rows) {
+  let n = 0, dup = 0; const W = S.wait.map(w => ({ ...w, c: [...w.c] }));
+  for (const r of rows) {
+    if (r.w) { const k = nameK(r.n); let w = W.find(w => nameK(w.n) === k); const known = S.objs.filter(o => isO(o) && nameK(o.title) === k).flatMap(o => o.contacts || []), l = r.l.filter(c => !known.some(x => sameMan(x, c))); dup += r.l.length - l.length; if (!l.length) continue; if (!w) W.push(w = { id: uid(), n: r.n, a: '', c: [] }); if (r.addr && !w.a) w.a = r.addr; const a = mergeMen(w.c, l); n += a; dup += l.length - a; continue; }
+    const o = r.o || (r.p ? r.p.own || fromPoi(r.p) : makeOrg(r.n, r.b, spotIn(r.b, 0))), l = [...(o.contacts || [])], a = mergeMen(l, r.l); dup += r.l.length - a; n += a; const wi = W.findIndex(w => nameK(w.n) === nameK(r.n)); if (wi >= 0) { W[wi].c = W[wi].c.filter(c => !l.some(x => sameMan(x, c))); if (!W[wi].c.length) W.splice(wi, 1); } if (!a) continue;
+    const s = { ...o, contacts: l }; await putObj(s); o.contacts = l; if (!S.objs.includes(o)) S.objs.push(o); place(o); linkOsm();
+  }
+  S.wait = W; await setS('wait', W); settle(); buildCity(); navDirty(); refresh(); const t = `Перенесено: ${n}` + (dup ? `. Уже были: ${dup}` : ''); if (W.length) showWait(); else { S.contact = false; showList(); } toast(t);
+}
+function showWait() {                                                // компании, для которых место ещё не выбрано
+  const l = [...S.wait].sort((a, b) => a.n.localeCompare(b.n, 'ru')), R = q => { const w = words(q); $('#wr').innerHTML = l.filter(e => { const h = waitHay(e); return w.every(x => h.includes(x)); }).map(e => `<button class="li" data-a="w" data-v="${esc(e.id)}">${dotIcon(BASE[0])}<span><b>${esc(e.n)}</b><span class="m s">${esc([men(e.c.length), e.a].filter(Boolean).join(' · '))}</span></span></button>`).join('') || '<p class="m">Ничего не нашлось.</p>'; };
+  UI.list = false; UI.sel = null; highlight(null); if (!l.length) return showList();
+  open('Без места на карте', `<p class="m">Этих компаний: ${l.length}. Звонить можно уже сейчас. Откройте компанию, чтобы поставить её на карту.</p><input id="wq" type="search" autocomplete="off" placeholder="Компания, имя, телефон" aria-label="Поиск"><div id="wr"></div>`, '', { w: v => waitCard(v) }, 'tall'); R(''); UI.onInput = e => { if (e.target.id === 'wq' && e.type === 'input') R(e.target.value); };
+}
+const waitHay = e => [e.n, e.a, ...e.c.flatMap(c => [c.n, c.r, c.p, c.e])].filter(Boolean).join(' ').toLowerCase();
+function waitCard(id) {
+  const e = S.wait.find(x => x.id === id); if (!e) return showWait(); UI.list = false; const { same, like } = namesake(e.n), sug = [...same, ...like].slice(0, 12); let found = [];
+  const save = async o => { const l = [...(o.contacts || [])]; mergeMen(l, e.c); const c = { ...o, contacts: l }; if (!S.objs.includes(o)) o.contacts = l; else { try { await putObj(c); } catch (x) { return toast('Не удалось сохранить: проверьте свободное место'); } o.contacts = l; } if (!await commit(place(o))) return; const W = S.wait.filter(x => x !== e); await setS('wait', W); S.wait = W; toast('Поставлено на карту'); showObj(o, true); };
+  const atPoi = p => save(p.own || fromPoi(p)), row = (a, v, t, s) => `<button class="li" data-a="${a}" data-v="${v}"><span><b>${esc(t)}</b><span class="m s">${esc(s || '')}</span></span></button>`;
+  open(e.n, (e.a ? `<p class="m">Адрес в контактах: ${esc(e.a)}</p>` : '') + e.c.map(callRow).join('') + `<h3>Поставить на карту</h3><button class="btn p" data-a="map">${ic('pin', 20)}Указать на карте</button><label class="f" style="margin-top:14px"><span>Или найти дом по адресу</span><input id="wa" autocomplete="off" placeholder="Абовяна 12"></label><div id="wl"></div>${sug.length ? '<h3>Похожие места на карте</h3>' + sug.map(p => row('p', esc(p.id), p.n, [p.o ? '' : p.k, p.a || p.b && p.b.a].filter(Boolean).join(' · '))).join('') : ''}<button class="btn d" data-a="del" style="margin-top:18px">${ic('trash', 20)}Удалить компанию и её контакты</button>`, `<button class="btn w" data-a="back">К списку</button>`, {
+    back: showWait, p: v => atPoi(S.poi.get(v)), b: v => { const b = found[+v]; save(makeOrg(e.n, b, spotIn(b, 0))); }, map: () => { close(); startDraw({ geom: 'point', name: e.n, color: BASE[0].color }, null, h => { const o = makeOrg(e.n, h.b, [h.x, h.y]); if (h.b && h.z > .3 && h.z < heightOf(h.b) - .3) o.floor = String(clamp(Math.floor(h.z / floorH(h.b)) + 1, 1, floorsOf(h.b))); save(o); }); },
+    del: async () => { if (!await ask('Удалить из приложения?', `${e.n}: ${men(e.c.length)}. В «Контактах» iPhone ничего не изменится.`, 'Удалить')) return; const W = S.wait.filter(x => x !== e); await setS('wait', W); S.wait = W; showWait(); }
+  }, 'tall');
+  const look = q => { const f = findAddr(q); found = !f ? [] : f.b ? [f.b] : f.l; $('#wl').innerHTML = found.map((b, i) => row('b', i, b.a, 'Поставить сюда')).join('') || (q.trim().length > 3 ? '<p class="m s">Такого дома на карте не нашлось. Нужны улица и номер дома.</p>' : ''); };
+  UI.onInput = x => { if (x.target.id === 'wa' && x.type === 'input') look(x.target.value); }; if (e.a) { $('#wa').value = e.a; look(e.a); }
+}
 /* PIN-код, запасной код, Face ID */
 const wrapPin = async (L, raw, pin) => { L.ps = rnd(16); L.it = 600000; L.pin = await seal(await passKey(pin, L.ps, L.it), raw, 'pin'); L.fails = 0; L.until = 0; };
 const ALPH = '23456789ABCDEFGHJKMNPQRSTVWXYZ', normCode = c => String(c).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL1]/g, 'J').replace(/[O0]/g, 'Q');
@@ -1389,7 +1501,7 @@ const busy = t => { lockEl.hidden = false; lockEl.innerHTML = `<div class="pad">
 async function recrypt() {                                           // переписать всё в текущем режиме: с ключом или без
   for (const r of await DB.run('objs', 'readonly', s => s.getAll())) await putObj(await readObj(r));
   for (const id of await DB.run('photos', 'readonly', s => s.getAllKeys())) await putPhoto(await readPhoto(await DB.run('photos', 'readonly', s => s.get(id))));
-  for (const k of ['types', 'floors', 'lv', 'bld']) { const v = await getS(k); if (v !== undefined) await setS(k, v); }
+  for (const k of ['types', 'floors', 'lv', 'bld', 'wait']) { const v = await getS(k); if (v !== undefined) await setS(k, v); }
 }
 const finishOff = async () => { await recrypt(); await DB.run('kv', 'readwrite', s => s.delete('lock')); LOCK = null; MK = null; };
 async function setupPin() {
@@ -1415,7 +1527,7 @@ function forgot() {                                                  // вход
     const paint = err => { lockEl.innerHTML = `<div class="pad txt2"><h1>Забыли PIN-код?</h1><p>Введите запасной код, который был показан при включении PIN-кода. После входа зададите новый PIN-код.</p><label class="f"><span>Запасной код</span><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><p class="bad s" role="status">${err || ''}</p><button class="btn p" data-k="ok">Войти</button><button class="btn" data-k="back">Назад</button><p class="m s" style="margin-top:28px">Если нет ни PIN-кода, ни запасного кода, данные открыть нельзя. Можно стереть их и начать заново.</p><button class="lnk2 bad" data-k="wipe">Стереть все данные</button></div>`; }; paint();
     lockEl.onclick = async e => {
       const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'back') return r(null);
-      if (b.dataset.k === 'wipe') { lockEl.style.visibility = 'hidden'; const y = await ask('Стереть все данные?', 'Объекты, контакты, фото и журнал удалятся навсегда. Вернуть их сможет только резервная копия с запасным кодом.', 'Стереть'); lockEl.style.visibility = ''; if (!y) return; for (const k of ['objs', 'photos']) await DB.run(k, 'readwrite', s => s.clear()); for (const k of ['lock', 'types', 'floors', 'lv', 'bld']) await DB.run('kv', 'readwrite', s => s.delete(k)); return location.reload(); }
+      if (b.dataset.k === 'wipe') { lockEl.style.visibility = 'hidden'; const y = await ask('Стереть все данные?', 'Объекты, контакты, фото и журнал удалятся навсегда. Вернуть их сможет только резервная копия с запасным кодом.', 'Стереть'); lockEl.style.visibility = ''; if (!y) return; for (const k of ['objs', 'photos']) await DB.run(k, 'readwrite', s => s.clear()); for (const k of ['lock', 'types', 'floors', 'lv', 'bld', 'wait']) await DB.run('kv', 'readwrite', s => s.delete(k)); return location.reload(); }
       const v = normCode($('#rc').value); b.disabled = true; try { r(await unseal(await passKey(v, LOCK.rs, LOCK.rit), LOCK.rec, 'code')); } catch (x) { paint('Код не подошёл. Проверьте его и введите ещё раз.'); }
     };
   });
@@ -1429,13 +1541,13 @@ async function unlock() {                                            // не в�
 }
 function lockNow() {
   if (!LOCK || locked) return; if (!lockEl.hidden) return location.reload(); locked = true; $('#dlg').hidden = true; $('#view').hidden = true; $('#view').innerHTML = ''; document.activeElement && document.activeElement.blur();
-  busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; if (UI.nav) navEnd(); UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; S.bld = {}; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
+  busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; if (UI.nav) navEnd(); UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; S.bld = {}; S.wait = []; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
   return unlock();
 }
 let hidAt = 0; const cover = $('#cover');
 document.addEventListener('visibilitychange', () => { if (!LOCK) return; if (document.hidden) { hidAt = Date.now(); cover.hidden = false; } else { if (hidAt && !locked && Date.now() - hidAt >= LOCK.auto * 1000) lockNow(); cover.hidden = true; } });
 async function loadAll() {
-  S.types = (await getS('types') || []).map(t => TF({ ...t, org: t.org ?? /учебн|школ|вуз|университет|колледж|детск|организац/i.test(t.name) })); S.bld = await getS('bld') || {}; S.floors = await getS('floors') || {}; S.lv = await getS('lv') || {}; const l = []; let bad = 0; for (const r of await DB.run('objs', 'readonly', s => s.getAll())) { try { l.push(await readObj(r)); } catch (e) { bad++; } } S.objs = l; if (bad) toast('Не открылись записи: ' + bad);
+  S.types = (await getS('types') || []).map(t => TF({ ...t, org: t.org ?? /учебн|школ|вуз|университет|колледж|детск|организац/i.test(t.name) })); S.bld = await getS('bld') || {}; S.wait = await getS('wait') || []; S.floors = await getS('floors') || {}; S.lv = await getS('lv') || {}; const l = []; let bad = 0; for (const r of await DB.run('objs', 'readonly', s => s.getAll())) { try { l.push(await readObj(r)); } catch (e) { bad++; } } S.objs = l; if (bad) toast('Не открылись записи: ' + bad);
 }
 
 /* ───────── 11. Запуск ───────── */
