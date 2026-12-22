@@ -29,7 +29,8 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stro
 #top{position:fixed;left:12px;right:12px;top:calc(var(--st) + 10px);display:flex;gap:8px}
 #find{flex:1;min-width:0;height:48px;border-radius:24px;background:var(--bg);box-shadow:var(--sh);display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--mut);text-align:left}
 #find span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#unf{height:48px;padding:0 16px;border-radius:24px;background:var(--acc);color:var(--on);font-weight:600;box-shadow:var(--sh)}
+#urg{height:48px;padding:0 14px;border-radius:24px;background:#c43d00;color:#fff;font-weight:600;box-shadow:var(--sh);white-space:nowrap}
+#unf{white-space:nowrap;height:48px;padding:0 16px;border-radius:24px;background:var(--acc);color:var(--on);font-weight:600;box-shadow:var(--sh)}
 #side{position:fixed;right:12px;top:calc(var(--st) + 72px);display:grid;gap:10px}
 #side button{width:48px;height:48px;border-radius:24px;background:var(--bg);box-shadow:var(--sh);display:grid;place-items:center;font-weight:700}
 #side button.on{color:var(--acc)}
@@ -87,6 +88,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .con input{margin-bottom:10px}
 dl{margin:0 0 8px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 14px}
 dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+#sheet.half.tall{height:auto}.ok{color:#19794f}:root[data-theme=dark] .ok{color:#7fd3a4}
+.li b+span,.li .s+.s{display:block}.call .btn{padding:0 14px;font-size:15px;white-space:nowrap}p.bad,.bad{color:#b83200;font-weight:600}:root[data-theme=dark] .bad{color:#ffa06e}b.ok{font-weight:600}button.lnk{text-align:left;min-height:32px}
 dd a,.lnk{color:var(--acc);text-decoration:none;font-weight:600}
 .txt{white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
 .tg{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;width:100%;text-align:left;border-bottom:1px solid var(--line)}
@@ -123,7 +126,7 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 <canvas id="gl" aria-label="Трёхмерная карта Кентрона"></canvas><canvas id="ov"></canvas>
 <div id="ui" hidden>
   <div id="osm">© участники OpenStreetMap</div>
-  <div id="top"><button id="find"></button><button id="unf" hidden></button></div>
+  <div id="top"><button id="find"></button><button id="urg" hidden></button><button id="unf" hidden></button></div>
   <div id="side"></div>
   <div id="bar"></div>
 </div>
