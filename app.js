@@ -1453,8 +1453,37 @@ function intro(update) {
   };
   if (ios && !app && !update) { paint(`<h1>Установите на экран «Домой»</h1><ol><li>Нажмите «Поделиться» в Safari.</li><li>Выберите «На экран „Домой“».</li><li>Откройте «Кентрон 3D» с нового значка и скачайте карту там.</li></ol><p class="m s">У приложения со значка своя память: карта и объекты из Safari в него не перейдут.</p><button class="btn" data-a="skip">Попробовать в Safari</button>`); act = { skip: load }; } else load();
 }
+// Организации, которых нет в OpenStreetMap: собраны из открытых источников 23.12.2026. Добавляются поверх карты, скачивать её заново не нужно.
+const HOUSES = { '4': [40.189266, 44.520371], '21': [40.18954, 44.52006], '21/7': [40.18895, 44.51995], '21А': [40.189383, 44.519706], '23': [40.189085, 44.519569] };
+const EXTRA = [
+  ['bamberg', 'Bamberg Yerevan', 'Ресторан', 'a', '4', { q: 'бамберг' }],
+  ['kebablab', 'Kebab. Lab', 'Быстрое питание', 'a', '21/7', { ph: '+374 95 020200', w: 'https://kebablab.am', q: 'kebab lab кебаб лаб' }],
+  ['hansfranz', 'Hans & Franz', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', q: 'ханс франц fraz' }],
+  ['azura', 'Azura', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', hr: 'Mo-Su 12:00-00:00', q: 'азура' }],
+  ['jacks', "Jack's Pub", 'Паб', 'a', '21', { ph: '+374 96 808408', q: 'jacks pizza bar джекс' }],
+  ['englishplus', 'English +', 'Языковые курсы', 'a', '21', { hr: 'Mo-Sa 09:00-21:00', q: 'english plus курсы английского' }],
+  ['realtygroup', 'Realty Group', 'Агентство недвижимости', 'o', '21', {}],
+  ['aritour', 'Ari Tour', 'Турагентство', 's', '21', { ph: '+374 77 404050; +374 96 100303', hr: 'Mo-Su 09:00-18:00', q: 'ари тур' }],
+  ['haldi', 'Haldi.co', 'Кафе', 'a', '23', { ph: '+374 91 221848', w: 'https://haldico.com', q: 'haldico coffee халдико кофе' }],
+  ['cec', 'Центральная избирательная комиссия РА', 'Госучреждение', 'o', '21А', { w: 'https://www.elections.am', q: 'цик кентронакан ынтракан ԿԸՀ central electoral commission' }],
+];
+const kochar = a => /геворг|գևորգ|gevorg/i.test(a) && /коч|քոչ|koch|qoch/i.test(a);
+const houseKey = u => String(u || '').toUpperCase().replace(/A/g, 'А').replace(/\s/g, '');
+function addExtra(m) {
+  const low = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), used = {};
+  for (const [key, n, k, c, h, more] of EXTRA) {
+    const id = 'x-' + key; if (m.p.some(p => p.id === id)) continue;
+    const b = m.b.find(v => !v.of && v.a && kochar(v.a) && houseKey(v.u) === h);
+    let [x, y] = b ? b.c : toXY(...HOUSES[h]);
+    if (m.p.some(p => low(p.n) === low(n) && Math.hypot(p.x - x, p.y - y) < 150)) continue;
+    const i = used[h] = (used[h] || 0) + 1; x += 3 * Math.cos(i * 2.4); y += 3 * Math.sin(i * 2.4);
+    const { q = '', ...f } = more, o = { id, x, y, n, q: (n + ' ' + q + ' ' + k).toLowerCase(), c, k, a: 'улица Геворга Кочара, ' + h, s: 0, ...f };
+    if (b) o.bid = b.id; o.g = catOf(k, o.q, c); m.p.push(o);
+  }
+}
 function start(m) {
   S.map = m; navDirty(); UI.route = null; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
+  addExtra(m);
   const ids = new Map(m.b.map(b => [b.id, b])), lm = new Set(m.lm); S.inB = new Map(); S.bins = new Map(); const bin = (x, y) => { const k = Math.floor(x / LZ) + ':' + Math.floor(y / LZ); let l = S.bins.get(k); if (!l) S.bins.set(k, l = [[], []]); return l; };
   const nearB = (x, y) => { let r = findAt(m.b, GRID, x, y), bd = 6; if (!r) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of GRID.get(Math.floor(x / CELL + i) + ':' + Math.floor(y / CELL + j)) || []) { const b = m.b[k]; if (x < b.x[0] - 6 || x > b.x[2] + 6 || y < b.x[1] - 6 || y > b.x[3] + 6) continue; const q = b.r[0]; for (let n = 0; n < q.length; n += 2) { const d = segDist(x, y, q[n], q[n + 1], q[(n + 2) % q.length], q[(n + 3) % q.length]); if (d < bd) { bd = d; r = b; } } } return r && r.of ? ids.get(r.of) || r : r; }; S.nearB = nearB; S.poi = new Map(m.p.map(p => [p.id, p]));
   for (const p of m.p) { if (p.s) continue; const b = p.bid ? ids.get(p.bid) : nearB(p.x, p.y); if (b) { p.b = b; if (!p.a && !p.o) p.a = b.a; if (b.n === p.n && lm.has(b)) p.dup = 1; let l = S.inB.get(b); if (!l) S.inB.set(b, l = []); l.push(p); } }
