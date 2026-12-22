@@ -1,6 +1,6 @@
 // Хранит файлы приложения на телефоне, чтобы оно открывалось без интернета.
 // После любого изменения файлов увеличьте номер версии.
-const V = 'kentron3d-v8';
+const V = 'kentron3d-v9';
 const FILES = ['./', 'index.html', 'app.js', 'cal.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
