@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>В календарь</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:#fffdfb;--card:#f5eee8;--ink:#261b18;--mut:#6f5f58;--acc:#a3243b;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#211b20;--card:#2e262c;--ink:#f6ece7;--mut:#b9a8a4;--acc:#ff8a8f;--on:#2b0d12}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;padding:28px 20px calc(env(safe-area-inset-bottom) + 28px)}
+main{max-width:420px;margin:0 auto}h1{font-size:26px;line-height:1.15;margin:0 0 16px}
+.ev{background:var(--card);border-radius:16px;padding:14px 16px;margin-bottom:10px;overflow-wrap:anywhere}.ev b{display:block}.ev span{color:var(--mut)}
+a.b{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:14px;background:var(--acc);color:var(--on);font-weight:600;text-decoration:none;margin:18px 0 12px;padding:0 16px;text-align:center}a.b.s{background:var(--card);color:var(--ink);margin:0 0 12px}p{color:var(--mut)}
+</style>
+</head>
+<body>
+<main><h1>Добавить в календарь</h1><div id="l"></div><div id="a"></div></main>
+<script>
+// Событие приходит из приложения после знака «#»: эта часть адреса остаётся на телефоне и на сервер не уходит
+var el = function (t, c, x) { var e = document.createElement(t); if (c) e.className = c; e.textContent = x; return e; };
+try {
+  var h = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'), ics = new TextDecoder().decode(Uint8Array.from(atob(h), function (c) { return c.charCodeAt(0); }));
+  if (!/^BEGIN:VCALENDAR/.test(ics)) throw 0; history.replaceState(null, '', location.pathname);
+  ics.replace(/\r?\n /g, '').split('BEGIN:VEVENT').slice(1).forEach(function (e) {
+    var g = function (k) { var m = e.match(new RegExp('^' + k + ':(.*)$', 'm')); return m ? m[1].trim().replace(/\\n/g, ' ').replace(/\\([,;\\])/g, '$1') : ''; }, d = g('DTSTART').replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z'), b = document.createElement('div'); b.className = 'ev';
+    b.append(el('b', '', g('SUMMARY')), el('span', '', new Date(d).toLocaleString('ru', { timeZone: 'Asia/Yerevan', weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))); document.getElementById('l').append(b);
+  });
+  var a = el('a', 'b', 'Добавить в Календарь'); a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); a.download = 'kentron3d.ics';
+  var c = el('a', 'b s', 'Не открылось? Другой способ'); c.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  document.getElementById('a').append(a, c, el('p', '', 'После добавления вернитесь в «Кентрон 3D».'));
+} catch (e) { document.getElementById('a').append(el('p', '', 'Здесь пока пусто. Откройте встречу в приложении «Кентрон 3D» и нажмите «В календарь».')); }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
+</script>
+</body>
+</html>

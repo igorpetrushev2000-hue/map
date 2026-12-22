@@ -4,12 +4,17 @@
             6 WebGL · 7 камера и жесты · 8 подписи и метки · 9 объекты · 10 интерфейс · 11 запуск */
 
 /* ───────── 1. Настройки ───────── */
-const BOX = [40.157, 44.480, 40.205, 44.541];            // юг, запад, север, восток
 const LAT0 = 40.181, LON0 = 44.5125;
 const KY = 111035, KX = 111413 * Math.cos(LAT0 * Math.PI / 180) - 93;
 const toXY = (lat, lon) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 const toLL = (x, y) => [+(LAT0 + y / KY).toFixed(7), +(LON0 + x / KX).toFixed(7)];
-const [X0, Y0] = toXY(BOX[0], BOX[1]), [X1, Y1] = toXY(BOX[2], BOX[3]);
+// Участок карты: повёрнутый прямоугольник, центр и полуразмеры в метрах, b — поворот. Чтобы сменить границы, правьте только эту строку
+const AREA = { x: 928, y: 380, b: -.752, hw: 545, hh: 1090 };
+const AR = [Math.cos(AREA.b), -Math.sin(AREA.b)], AU = [Math.sin(AREA.b), Math.cos(AREA.b)];
+const toArea = (x, y) => { const a = x - AREA.x, c = y - AREA.y; return [a * AR[0] + c * AR[1], a * AU[0] + c * AU[1]]; }, fromArea = (u, v) => [AREA.x + u * AR[0] + v * AU[0], AREA.y + u * AR[1] + v * AU[1]];
+const inArea = (x, y, m = 0) => { const [u, v] = toArea(x, y); return Math.abs(u) <= AREA.hw + m && Math.abs(v) <= AREA.hh + m; };
+const near = (r, m = 40) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { const [u, v] = toArea(r[i], r[i + 1]); a = Math.min(a, u); c = Math.max(c, u); b = Math.min(b, v); d = Math.max(d, v); } return a < AREA.hw + m && c > -AREA.hw - m && b < AREA.hh + m && d > -AREA.hh - m; };
+const BOX = (() => { const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => toLL(...fromArea(a * (AREA.hw + 40), b * (AREA.hh + 40)))), y = p.map(q => q[0]), x = p.map(q => q[1]); return [Math.min(...y), Math.min(...x), Math.max(...y), Math.max(...x)].map(v => +v.toFixed(5)); })();   // юг, запад, север, восток
 const FLOOR = 3.2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const tick = () => new Promise(r => setTimeout(r));
@@ -93,7 +98,35 @@ function guessHeight(kind, a) {
 const KIND = { bank: 'Банк', atm: 'Банкомат', cafe: 'Кафе', restaurant: 'Ресторан', fast_food: 'Быстрое питание', bar: 'Бар', pub: 'Паб', nightclub: 'Ночной клуб', pharmacy: 'Аптека', clinic: 'Клиника', hospital: 'Больница', dentist: 'Стоматология', doctors: 'Врачи', school: 'Школа', kindergarten: 'Детский сад', university: 'Университет', college: 'Колледж', library: 'Библиотека', theatre: 'Театр', cinema: 'Кинотеатр', post_office: 'Почта', police: 'Полиция', embassy: 'Посольство', diplomatic: 'Дипломатическое представительство', courthouse: 'Суд', townhall: 'Администрация', place_of_worship: 'Храм', fuel: 'Заправка', parking: 'Парковка', bureau_de_change: 'Обмен валюты', car_rental: 'Прокат автомобилей', car_wash: 'Автомойка', marketplace: 'Рынок', arts_centre: 'Центр искусств', community_centre: 'Общественный центр', payment_terminal: 'Платёжный терминал', language_school: 'Языковая школа', music_school: 'Музыкальная школа', driving_school: 'Автошкола', casino: 'Казино', fountain: 'Фонтан', toilets: 'Туалет', veterinary: 'Ветеринар',
   supermarket: 'Супермаркет', convenience: 'Продукты', clothes: 'Одежда', shoes: 'Обувь', jewelry: 'Ювелирный магазин', hairdresser: 'Парикмахерская', beauty: 'Салон красоты', electronics: 'Электроника', computer: 'Компьютеры', mobile_phone: 'Мобильная связь', bakery: 'Пекарня', confectionery: 'Кондитерская', pastry: 'Кондитерская', florist: 'Цветы', books: 'Книги', gift: 'Подарки', optician: 'Оптика', cosmetics: 'Косметика', perfumery: 'Парфюмерия', furniture: 'Мебель', sports: 'Спорттовары', toys: 'Игрушки', travel_agency: 'Турагентство', wine: 'Вино', alcohol: 'Алкоголь', tobacco: 'Табак', car_repair: 'Автосервис', mall: 'Торговый центр', department_store: 'Универмаг', stationery: 'Канцтовары', photo: 'Фотоуслуги', copyshop: 'Копицентр', laundry: 'Прачечная', dry_cleaning: 'Химчистка', tailor: 'Ателье', bag: 'Сумки', carpet: 'Ковры', art: 'Искусство', antiques: 'Антиквариат', hardware: 'Хозтовары', watches: 'Часы', bookmaker: 'Букмекер', lottery: 'Лотерея', pawnbroker: 'Ломбард', massage: 'Массаж', tattoo: 'Тату-салон',
   company: 'Компания', insurance: 'Страхование', lawyer: 'Юристы', notary: 'Нотариус', estate_agent: 'Недвижимость', government: 'Государственное учреждение', it: 'IT-компания', telecommunication: 'Связь', ngo: 'Общественная организация', association: 'Ассоциация', financial: 'Финансы', accountant: 'Бухгалтерия', architect: 'Архитекторы', newspaper: 'Редакция', political_party: 'Политическая партия', educational_institution: 'Учебное заведение', coworking: 'Коворкинг', logistics: 'Логистика', tax_advisor: 'Налоговый консультант',
-  hotel: 'Гостиница', hostel: 'Хостел', guest_house: 'Гостевой дом', apartment: 'Апартаменты', museum: 'Музей', gallery: 'Галерея', attraction: 'Достопримечательность', artwork: 'Памятник искусства', information: 'Информация', viewpoint: 'Смотровая площадка', monument: 'Памятник', memorial: 'Мемориал', fitness_centre: 'Фитнес', sports_centre: 'Спортцентр', stadium: 'Стадион', park: 'Парк', garden: 'Сад', playground: 'Детская площадка', laboratory: 'Лаборатория', psychotherapist: 'Психотерапевт', physiotherapist: 'Физиотерапевт' };
+  hotel: 'Гостиница', hostel: 'Хостел', guest_house: 'Гостевой дом', apartment: 'Апартаменты', museum: 'Музей', gallery: 'Галерея', attraction: 'Достопримечательность', artwork: 'Памятник искусства', information: 'Информация', viewpoint: 'Смотровая площадка', monument: 'Памятник', memorial: 'Мемориал', fitness_centre: 'Фитнес', sports_centre: 'Спортцентр', stadium: 'Стадион', park: 'Парк', garden: 'Сад', playground: 'Детская площадка', laboratory: 'Лаборатория', psychotherapist: 'Психотерапевт', physiotherapist: 'Физиотерапевт',
+  centre: 'Медицинский центр', doctor: 'Врачи', rehabilitation: 'Реабилитация', optometrist: 'Оптика', childcare: 'Детский центр', social_facility: 'Социальный центр', training: 'Учебный центр', prep_school: 'Учебный центр', dancing_school: 'Школа танцев', ice_cream: 'Мороженое', food_court: 'Фуд-корт', money_transfer: 'Денежные переводы', events_venue: 'Зал для мероприятий', conference_centre: 'Конференц-центр', studio: 'Студия', internet_cafe: 'Интернет-кафе', bus_station: 'Автостанция', taxi: 'Такси',
+  greengrocer: 'Овощи и фрукты', butcher: 'Мясо', beverages: 'Напитки', coffee: 'Кофе', tea: 'Чай', deli: 'Деликатесы', chemist: 'Бытовая химия', fabric: 'Ткани', boutique: 'Бутик', kiosk: 'Киоск', variety_store: 'Товары для дома', houseware: 'Посуда', pet: 'Зоотовары', interior_decoration: 'Интерьер', medical_supply: 'Медтовары', musical_instrument: 'Музыкальные инструменты', bicycle: 'Велосипеды', ticket: 'Билеты', car: 'Автосалон', car_parts: 'Автозапчасти', fashion_accessories: 'Аксессуары', leather: 'Кожа', second_hand: 'Секонд-хенд' };
+const NONAME = /^(kindergarten|school|clinic|hospital|doctors|dentist|pharmacy|bank|atm|police|post_office|fuel)$/;
+// Категории для поиска: r — по виду деятельности, q — по названию, если вид в данных не указан
+const CATS = [
+  { id: 'med', n: 'Медцентры', i: 'med', c: '#c4322f', r: /клиник|больниц|стоматолог|врач|медцентр|медицинск|лаборатори|терапевт|реабилитац|диагност|роддом/, q: /медицин|клиник|стомат|medical|clinic|dental|hospital|բժշկ|կլինիկ|ատամ|հիվանդանոց/ },
+  { id: 'pharm', n: 'Аптеки', i: 'pill', c: '#1f8a5b', r: /аптек/, q: /аптек|pharm|դեղատ/ },
+  { id: 'kid', n: 'Детские сады', i: 'kid', c: '#c2187a', r: /детск\S* сад|детсад|ясли|детск\S* центр/, q: /детский сад|детсад|kindergarten|մանկապարտեզ/ },
+  { id: 'school', n: 'Школы', i: 'cap', c: '#3a49c4', r: /^(?!.*(авто|музык|язык|танц|худож|спорт)).*(школ|гимнази|лице[йя])/, q: /^(?!.*(музык|язык|спорт|худож|music|dance|art|language|sport|երաժշտ|մարզ|արվեստ)).*(школа|school|դպրոց|гимнази)/ },
+  { id: 'edu', n: 'Вузы и курсы', i: 'book', c: '#5b3fb0', r: /университет|колледж|институт|академи|школ|учебн|курс|библиотек/, q: /университет|институт|academy|university|college|համալսարան|ինստիտուտ|քոլեջ/ },
+  { id: 'bank', n: 'Банки и обмен', i: 'bank', c: '#19794f', r: /банк|обмен валют|ломбард|кредит|финанс|платёжн|переводы/, q: /bank|банк|բանկ/ },
+  { id: 'law', n: 'Юристы, нотариусы', i: 'law', c: '#2f4b7c', r: /юрист|адвокат|нотари|юридич/, q: /юрид|адвокат|нотари|\blaw|legal|attorney|իրավաբան|փաստաբան|նոտար/ },
+  { id: 'gov', n: 'Госучреждения', i: 'flag', c: '#5c5350', r: /государств|администрац|^суд|полици|посольств|дипломат|министерств|почта|ведомств/, q: /министерств|ministry|նախարար|ոստիկան|դատարան/ },
+  { id: 'food', n: 'Кафе и рестораны', i: 'food', c: '#c25a00', r: /кафе|ресторан|питани|^бар$|^паб$|ночной клуб|фуд-корт|мороженое|кофейн|столов/ },
+  { id: 'hotel', n: 'Гостиницы', i: 'bed', c: '#1d5fbf', r: /гостини|хостел|гостевой|апартамент|отель/ },
+  { id: 'groc', n: 'Продукты', i: 'basket', c: '#5d7a12', r: /супермаркет|продукт|пекарн|кондитер|овощ|мясо|напитк|^вино|алкогол|кофе|^чай|деликатес|рынок|табак/ },
+  { id: 'shop', n: 'Магазины', i: 'bag', c: '#8a3fa0', r: /одежд|обувь|магазин|торгов|универмаг|электроник|оптика|книг|подарк|цветы|мебель|товары|бутик/ },
+  { id: 'beauty', n: 'Красота', i: 'cut', c: '#b8437a', r: /парикмах|красот|массаж|тату|барбер/ },
+  { id: 'sport', n: 'Спорт', i: 'gym', c: '#0b7685', r: /фитнес|спортцентр|стадион|спортив/ },
+  { id: 'auto', n: 'Авто', i: 'car', c: '#46616f', r: /заправк|парковк|автомойк|автосервис|автосалон|автозапч|прокат авто|такси/ },
+  { id: 'cult', n: 'Культура', i: 'star', c: '#a8741a', r: /музей|театр|кинотеатр|галере|памятн|мемориал|достоприм|искусств|мероприят|смотров/ },
+  { id: 'church', n: 'Храмы', i: 'church', c: '#7a5a3a', r: /храм|церков|часовн/ },
+  { id: 'office', n: 'Офисы и услуги', i: 'case', c: '#6b5a52', r: /компани|страхован|недвижим|бухгалт|архитект|редакц|ателье|химчист|прачеч|копицентр|фотоусл|ветеринар/ }];
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+function catOf(k, name, c) {
+  const t = (k || '').toLowerCase(), n = (name || '').toLowerCase(), a = t && CATS.find(x => x.r.test(t)); if (c === 'm') return ''; if (a && a.id !== 'office') return a.id;
+  const b = c === 's' ? null : CATS.find(x => x.q && x.q.test(n)); return b ? b.id : a ? a.id : c === 's' ? 'shop' : c === 't' ? 'cult' : c === 'g' ? 'sport' : 'office';
+}
 const isOrg = t => !!(t.amenity || t.shop || t.office || t.tourism || t.healthcare || t.craft || t.historic || (t.leisure && !/^(park|garden|pitch|playground|track|swimming_pool)$/.test(t.leisure)) || t.railway === 'station' || t.station);
 const clsOf = t => t.railway === 'station' || t.station ? 'm' : t.shop ? 's' : t.office || t.craft || t.healthcare ? 'o' : t.amenity ? 'a' : t.tourism || t.historic ? 't' : t.leisure ? 'g' : '';
 const kindOf = t => { for (const k of ['amenity', 'shop', 'office', 'healthcare', 'tourism', 'leisure', 'historic', 'craft']) if (KIND[t[k]]) return KIND[t[k]]; return t.place === 'square' ? 'Площадь' : ''; };
@@ -120,15 +153,14 @@ function compileOSM(elements) {
     else if (e.type === 'relation') rels.set(e.id, e);
   }
   const line = w => { const o = []; for (const id of w.nodes || []) { const n = nodes.get(id); if (!n) continue; const l = o.length; if (l && o[l - 2] === n.x && o[l - 1] === n.y) continue; o.push(n.x, n.y); } return o; };
-  const near = r => { for (let i = 0; i < r.length; i += 2) if (r[i] > X0 - 150 && r[i] < X1 + 150 && r[i + 1] > Y0 - 150 && r[i + 1] < Y1 + 150) return true; return false; };
-  const M = { b: [], g: [], r: [], p: [], streets: [], date: Date.now(), v: 2 }, ruStreet = new Map();
+  const M = { b: [], g: [], r: [], p: [], streets: [], date: Date.now(), v: 3 }, ruStreet = new Map();
   for (const w of ways.values()) { const t = w.tags; if (t && t.highway && t.name) for (const k of ['name', 'name:en', 'name:hy', 'name:ru']) if (t[k]) ruStreet.set(t[k], nm(t)); }
   const addr = t => { const s = t['addr:street:ru'] || ruStreet.get(t['addr:street']) || t['addr:street'] || t['addr:place'] || '', n = t['addr:housenumber'] || ''; return s && n ? s + ', ' + n : s || n; };
   const parts = [];
   const orgs = new Set(), org = (id, t, x, y, bid) => {
-    const n = nm(t); if (!n || orgs.has(id) || x < X0 || x > X1 || y < Y0 || y > Y1) return; orgs.add(id); const k = kindOf(t), o = { id, x, y, n, q: allNames(t) + ' ' + k.toLowerCase(), c: clsOf(t), k, a: addr(t), s: 0 };
+    const k = kindOf(t), n = nm(t) || (NONAME.test(t.amenity || '') ? [k, t.operator || t.brand].filter(Boolean).join(' ') : ''); if (!n || orgs.has(id) || !inArea(x, y)) return; orgs.add(id); const o = { id, x, y, n, q: allNames(t) + ' ' + k.toLowerCase(), c: clsOf(t), k, a: addr(t), s: 0 };
     const ph = [t.phone, t['contact:phone'], t['contact:mobile'], t.mobile].flatMap(splitTel); if (ph.length) o.ph = [...new Set(ph)].join('; ');
-    const put = (f, v) => { if (v) o[f] = String(v).slice(0, 300); }; put('hr', t.opening_hours); put('w', t.website || t['contact:website'] || t.url); put('em', t.email || t['contact:email']); put('lv', t['addr:floor'] || String(t.level ?? '').split(';').map(v => v.trim()).filter(v => /^-?\d+$/.test(v)).map(v => +v < 0 ? v : +v + 1).join(', ')); put('cd', t['check_date:opening_hours'] || t.check_date); put('br', t['brand:wikidata']); put('bn', nm({ name: t['branch:ru'] || t['branch:en'] || t.branch })); if (bid) o.bid = bid; M.p.push(o);
+    const put = (f, v) => { if (v) o[f] = String(v).slice(0, 300); }; put('hr', t.opening_hours); put('w', t.website || t['contact:website'] || t.url); put('em', t.email || t['contact:email']); put('lv', t['addr:floor'] || String(t.level ?? '').split(';').map(v => v.trim()).filter(v => /^-?\d+$/.test(v)).map(v => +v < 0 ? v : +v + 1).join(', ')); put('cd', t['check_date:opening_hours'] || t.check_date); put('br', t['brand:wikidata']); put('bn', nm({ name: t['branch:ru'] || t['branch:en'] || t.branch })); if (bid) o.bid = bid; o.g = catOf(k, o.q, o.c); M.p.push(o);
   };
   const poly = (id, t, rs) => {
     rs = rs.filter(r => r.length >= 6 && Math.abs(area(r)) > 1); if (!rs.length || !near(rs[0])) return;
@@ -136,6 +168,7 @@ function compileOSM(elements) {
     const isPart = t['building:part'] && t['building:part'] !== 'no', isB = t.building && t.building !== 'no';
     if (isB || isPart) {
       if (t.location === 'underground' || num(t.layer) < 0) return;
+      if (!inArea(...center(rs[0]), isB ? 0 : 30)) return;
       const a = Math.abs(area(rs[0])), lv = num(t['building:levels']), rh = num(t['roof:height']) || 0, kind = t.building || t['building:part'];
       let h = num(t.height), est = false;
       if (!h) if (lv) h = lv * FLOOR + 1 + rh; else { h = guessHeight(kind, a); est = true; }
@@ -151,7 +184,7 @@ function compileOSM(elements) {
     else if (S === 'pitch' || S === 'track' || S === 'playground') k = 2;
     else if (S === 'park' || S === 'garden' || L === 'grass' || L === 'recreation_ground' || L === 'cemetery' || L === 'village_green' || L === 'orchard' || U === 'grassland' || U === 'heath' || L === 'meadow') k = 0;
     else if (t.highway || t.place === 'square' || t.amenity === 'parking') k = 4;
-    if (k >= 0) { M.g.push({ k, r: rs }); const n = nm(t); if (n) { const [x, y] = center(rs[0]); M.p.push({ id, x, y, n, q: allNames(t), c: k === 3 ? 'w' : 'g', k: kindOf(t), s: Math.abs(area(rs[0])) }); } }
+    if (k >= 0) { M.g.push({ k, r: rs }); const n = nm(t); if (n) { const [x, y] = center(rs[0]); if (inArea(x, y)) M.p.push({ id, x, y, n, q: allNames(t), c: k === 3 ? 'w' : 'g', k: kindOf(t), s: Math.abs(area(rs[0])) }); } }
     else if (isOrg(t)) org(id, t, ...center(rs[0]));
   };
   const used = new Set();
@@ -188,10 +221,15 @@ function compileOSM(elements) {
   const by = new Map();
   for (const r of M.r) if (r.n && r.c < 5) { let g = by.get(r.n); if (!g) by.set(r.n, g = { n: r.n, q: r.q, c: r.c, l: [] }); g.c = Math.min(g.c, r.c); 
     for (let i = 2; i < r.p.length; i += 2) { const ax = r.p[i - 2], ay = r.p[i - 1], bx = r.p[i], by_ = r.p[i + 1], L = Math.hypot(bx - ax, by_ - ay); if (L < 12) continue; const x = (ax + bx) / 2, y = (ay + by_) / 2;
-      if (x < X0 || x > X1 || y < Y0 || y > Y1 || g.l.some(s => Math.hypot(s[0] - x, s[1] - y) < 200)) continue; g.l.push([x, y, (bx - ax) / L, (by_ - ay) / L]); } }
+      if (!inArea(x, y, -15) || g.l.some(s => Math.hypot(s[0] - x, s[1] - y) < 200)) continue; g.l.push([x, y, (bx - ax) / L, (by_ - ay) / L]); } }
   for (const g of by.values()) if (g.l.length) M.streets.push(g);
   for (const r of M.r) delete r.q;
   return M;
+}
+/* Карта из прежней версии охватывала весь Кентрон: оставляем от неё только выбранный участок, без интернета */
+function crop(m) {
+  const keep = new Set(m.b.filter(b => !b.of && inArea(...b.c)).map(b => b.id)); m.b = m.b.filter(b => b.of ? keep.has(b.of) : keep.has(b.id)); m.g = m.g.filter(g => near(g.r[0])); m.r = m.r.filter(r => near(r.p)); m.p = m.p.filter(p => inArea(p.x, p.y));
+  for (const p of m.p) if (!p.s) p.g = catOf(p.k, p.q, p.c); m.streets = m.streets.map(s => ({ ...s, l: s.l.filter(l => inArea(l[0], l[1], -15)) })).filter(s => s.l.length); m.cut = 1; return m;
 }
 const CELL = 60;
 function buildGrid(bs) {
@@ -204,7 +242,7 @@ function findAt(bs, g, x, y) { let best = null; for (const i of g.get(Math.floor
 
 /* ───────── 4. Загрузка карты из интернета (один раз) ───────── */
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const QUERY = `[out:json][timeout:90][bbox:${BOX.join(',')}];(way[building];rel[building];way["building:part"];rel["building:part"];way[highway];way[railway=rail];way[waterway];way[natural];rel[natural];way[leisure];rel[leisure];way[landuse];rel[landuse];way[place=square];way[amenity~"^(parking|fountain)$"];nwr[name][amenity];nwr[name][shop];nwr[name][tourism];nwr[name][historic];nwr[name][office];nwr[name][craft];nwr[name][healthcare];nwr[name][leisure];node[name][railway=station];);out body qt;>;out skel qt;`;
+const QUERY = `[out:json][timeout:90][bbox:${BOX.join(',')}];(way[building];rel[building];way["building:part"];rel["building:part"];way[highway];way[railway=rail];way[waterway];way[natural];rel[natural];way[leisure];rel[leisure];way[landuse];rel[landuse];way[place=square];way[amenity~"^(parking|fountain)$"];nwr[name][amenity];nwr[name][shop];nwr[name][tourism];nwr[name][historic];nwr[name][office];nwr[name][craft];nwr[name][healthcare];nwr[name][leisure];node[name][railway=station];nwr[!name][amenity~"^(kindergarten|school|clinic|hospital|doctors|dentist|pharmacy|bank|atm|police|post_office|fuel)$"];);out body qt;>;out skel qt;`;
 async function getJSON(url, opt, wait, onBytes) {
   const c = new AbortController(); let t = setTimeout(() => c.abort(), wait);
   try {
@@ -221,11 +259,11 @@ async function downloadMap(say) {
     say(`Запрашиваю карту, сервер ${i + 1} из ${SERVERS.length}…`, .04 + i * .03);
     try {
       const d = await getJSON(SERVERS[i], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(QUERY) }, 60000, n => say(`Скачано ${(n / 1048576).toFixed(1)} МБ`, Math.min(.75, .1 + n / 2e7)));
-      if (d.elements && !d.remark && d.elements.filter(e => e.type === 'way').length > 500) el = d.elements;
+      if (d.elements && !d.remark && d.elements.filter(e => e.type === 'way').length > 300) el = d.elements;
     } catch (e) { if (!navigator.onLine) throw new Error('Нет подключения к интернету. Подключитесь и попробуйте ещё раз.'); }
   }
   if (!el) {                                                    // запасной путь: основной сервер OSM, квадратами
-    const n = 4, all = new Map(); let k = 0;
+    const n = 3, all = new Map(); let k = 0;
     const load = async (s, w, no, e, depth) => {
       let d;
       try { d = await getJSON(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${[w, s, e, no].map(v => v.toFixed(6)).join(',')}`, {}, 60000); }
@@ -251,26 +289,39 @@ const DB = {
   get(k) { return this.run('kv', 'readonly', s => s.get(k)); },
   set(k, v) { return this.run('kv', 'readwrite', s => s.put(v, k)); },
 };
-const S = { map: null, objs: [], types: [], floors: {}, set: { theme: 'auto', shadow: true, labels: true, poi: true, mine: true, vis: true }, only: new Set(), tags: new Set(), photo: false, contact: false };
+/* Шифрование. Данные закрыты случайным ключом MK (AES-GCM, 256 бит). Сам MK лежит в базе только в обёртках: под PIN-кодом, под запасным кодом и под Face ID. */
+const CR = window.crypto && crypto.subtle, te = new TextEncoder(), td = new TextDecoder(), rnd = n => crypto.getRandomValues(new Uint8Array(n));
+let LOCK = null, MK = null;
+const seal = async (k, buf, ad) => { const iv = rnd(12); return { iv, ct: await CR.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(ad) }, k, buf) }; }, unseal = (k, e, ad) => CR.decrypt({ name: 'AES-GCM', iv: e.iv, additionalData: te.encode(ad) }, k, e.ct);
+const passKey = async (p, salt, iterations) => CR.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, await CR.importKey('raw', te.encode(p), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+const bioKey = async b => CR.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: te.encode('kentron3d') }, await CR.importKey('raw', b, 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+const mainKey = raw => CR.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+const secret = () => { if (!LOCK || LOCK.off) return null; if (!MK) throw new Error('Приложение заблокировано'); return MK; };
+const putObj = async o => { const k = secret(), r = plain(o), v = k ? { id: r.id, e: await seal(k, te.encode(JSON.stringify(r)), 'obj:' + r.id) } : r; return DB.run('objs', 'readwrite', s => s.put(v)); };
+const readObj = async r => r.e ? JSON.parse(td.decode(await unseal(MK, r.e, 'obj:' + r.id))) : r;
+const putPhoto = async p => { const k = secret(), v = k ? { id: p.id, obj: p.obj, e: await seal(k, p.b, 'photo:' + p.id) } : { id: p.id, obj: p.obj, b: p.b }; return DB.run('photos', 'readwrite', s => s.put(v)); };
+const readPhoto = async r => r.e ? { id: r.id, obj: r.obj, b: await unseal(MK, r.e, 'photo:' + r.id) } : r;
+const setS = async (k, v) => { const m = secret(); return DB.set(k, m ? { e: await seal(m, te.encode(JSON.stringify(v)), 'kv:' + k) } : v); }, getS = async k => { const v = await DB.get(k); return v && v.e ? JSON.parse(td.decode(await unseal(MK, v.e, 'kv:' + k))) : v; };
+const S = { map: null, objs: [], types: [], floors: {}, lv: {}, cat: '', cf: {}, set: { theme: 'auto', shadow: true, labels: true, poi: true, mine: true, vis: true }, only: new Set(), tags: new Set(), photo: false, contact: false };
 const saveSet = () => DB.set('settings', S.set).catch(() => { });
 
 /* ───────── 6. Отрисовка WebGL ───────── */
 const $ = s => document.querySelector(s), glc = $('#gl'), ovc = $('#ov'), ctx = ovc.getContext('2d');
 let gl, P1, P2, W = 1, H = 1, DPR = 1, dark = false, dirty = true;
 const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
-// 0 земля 1 парк 2 лес 3 площадка 4 вода 5 площадь 6 кайма дорог 7 улица 8 главная 9 дорожка 10 рельсы 11.. туф 17 общественные 18 храмы
-const PAL_L = ['#efe6dc', '#c9dcae', '#b4cf9a', '#a9cfa4', '#8fc3dd', '#f7f0e6', '#d8c7b8', '#ffffff', '#ffe2a6', '#fbf7f1', '#a89a92', '#eab8a0', '#e3a892', '#efc9ae', '#dfb3a6', '#f0d3bd', '#e8c0b0', '#d99a83', '#c98a78'].map(hex);
-const PAL_D = ['#1b171d', '#23332a', '#1f3027', '#2a4136', '#1c3b52', '#2a242b', '#120f14', '#3b333c', '#6a4d3a', '#2f2930', '#4c4249', '#6b4a47', '#5f4243', '#75544c', '#5d4549', '#785c54', '#69504e', '#8a5a4c', '#94604f'].map(hex);
+// 0 земля 1 парк 2 лес 3 площадка 4 вода 5 площадь 6 кайма дорог 7 улица 8 главная 9 дорожка 10 рельсы 11.. туф 17 общественные 18 храмы 19 за границей участка 20 граница
+const PAL_L = ['#efe6dc', '#c9dcae', '#b4cf9a', '#a9cfa4', '#8fc3dd', '#f7f0e6', '#d8c7b8', '#ffffff', '#ffe2a6', '#fbf7f1', '#a89a92', '#eab8a0', '#e3a892', '#efc9ae', '#dfb3a6', '#f0d3bd', '#e8c0b0', '#d99a83', '#c98a78', '#dfd5cb', '#b9a496'].map(hex);
+const PAL_D = ['#1b171d', '#23332a', '#1f3027', '#2a4136', '#1c3b52', '#2a242b', '#120f14', '#3b333c', '#6a4d3a', '#2f2930', '#4c4249', '#6b4a47', '#5f4243', '#75544c', '#5d4549', '#785c54', '#69504e', '#8a5a4c', '#94604f', '#110e13', '#51444c'].map(hex);
 const PF_L = new Float32Array(PAL_L.flat()), PF_D = new Float32Array(PAL_D.flat());
 const SKY_L = hex('#dfe9ee'), SKY_D = hex('#0f0c14');
 const SUN = (() => { const v = [-.45, -.62, .75], l = Math.hypot(...v); return v.map(a => a / l); })();
 const GV = `#version 300 es
-precision highp float;precision highp int;in vec2 aP;in vec2 aN;in vec4 aC;in float aM;uniform mat4 uVP;uniform float uPx;uniform vec3 uPal[19];uniform int uMode;out vec4 vC;out vec2 vP;
+precision highp float;precision highp int;in vec2 aP;in vec2 aN;in vec4 aC;in float aM;uniform mat4 uVP;uniform float uPx;uniform vec3 uPal[21];uniform int uMode;out vec4 vC;out vec2 vP;
 void main(){vec4 c=uVP*vec4(aP,0.,1.);float L=length(aN);vec2 p=aP;if(L>0.)p+=aN*max(1.,aM*uPx*c.w/L);vC=uMode==1?aC:vec4(uPal[int(aC.r*255.+.5)],aC.a);vP=p;gl_Position=uVP*vec4(p,0.,1.);}`;
 const GF = `#version 300 es
 precision highp float;precision highp int;in vec4 vC;in vec2 vP;uniform vec3 uSky,uEye;uniform vec2 uFog;uniform float uA;out vec4 o;void main(){o=vec4(mix(vC.rgb,uSky,smoothstep(uFog.x,uFog.y,distance(uEye,vec3(vP,0.)))),vC.a*uA);}`;
 const BV = `#version 300 es
-precision highp float;precision highp int;in vec4 aP;in vec4 aC;in vec3 aN;uniform mat4 uVP;uniform vec3 uPal[19];uniform int uMode;uniform vec3 uSun;uniform vec4 uHi;out vec3 vC,vN,vW;out float vU,vF,vR;
+precision highp float;precision highp int;in vec4 aP;in vec4 aC;in vec3 aN;uniform mat4 uVP;uniform vec3 uPal[21];uniform int uMode;uniform vec3 uSun;uniform vec4 uHi;out vec3 vC,vN,vW;out float vU,vF,vR;
 void main(){vec3 p=aP.xyz;if(uMode==1)p=vec3(p.xy-uSun.xy/uSun.z*p.z,.0);vC=uMode==2?uHi.rgb:uPal[int(aC.r*255.+.5)]*(.93+.14*aC.b);vN=aN;vW=p;vU=aP.w;vF=aC.g*255.;vR=aC.b;gl_Position=uVP*vec4(p,1.);if(uMode==2)gl_Position.z-=.0004*gl_Position.w;}`;
 const BF = `#version 300 es
 precision highp float;precision highp int;in vec3 vC,vN,vW;in float vU,vF,vR;uniform int uMode;uniform vec3 uSun,uSky,uEye;uniform vec2 uFog;uniform float uDark;out vec4 o;
@@ -316,7 +367,31 @@ function addLine(m, p, hw, col, minPx, round, closed) {
 function addPoly(m, rs, col) { const { v, t } = triangulate(rs), b = m.n; for (let i = 0; i < v.length; i += 2) m.g(v[i], v[i + 1], 0, 0, ...col, 0); for (const i of t) m.i.push(b + i); }
 let GB, DB2, DR, CH = [], HI = null, GRID = null;
 const hashId = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
-const heightOf = b => S.floors[b.id] ? S.floors[b.id] * FLOOR + 1 : b.h;
+const heightOf = b => S.floors[b.id] ? S.floors[b.id] * FLOOR + 1 : b.e && b.mf ? Math.max(b.h, b.mf * FLOOR + 1) : b.h;   // mf — самый высокий этаж, где есть организация
+const floorsOf = b => S.floors[b.id] || b.l || Math.max(1, Math.round((heightOf(b) - 1) / FLOOR)), floorH = b => clamp((heightOf(b) - (b.rh || 0) - .7) / floorsOf(b), 2.2, 7);
+const flo = v => { const s = String(v ?? ''), m = s.match(/-?\d+/); return m ? clamp(+m[0], -5, 60) || 1 : /цок|подв/i.test(s) ? -1 : null; };
+/* Точка на фасаде: ближайшая стена к (x, y), высота по этажу */
+function facade(b, x, y, f) {
+  let e = null; for (const r of b.r) for (let i = 0, n = r.length; i < n; i += 2) { const j = (i + 2) % n, vx = r[j] - r[i], vy = r[j + 1] - r[i + 1], L = Math.hypot(vx, vy); if (L < .3) continue; const g = Math.min(.5, 1.2 / L), k = clamp(((x - r[i]) * vx + (y - r[i + 1]) * vy) / (L * L), g, 1 - g), px = r[i] + vx * k, py = r[i + 1] + vy * k, d = Math.hypot(x - px, y - py); if (!e || d < e.d) e = { d, x: px + vy / L * .5, y: py - vx / L * .5, nx: vy / L, ny: -vx / L }; }
+  if (!e) return null; e.z = f < 0 ? .2 : clamp(((f || 1) - .5) * floorH(b), 1, Math.max(1, heightOf(b) - .5)); return e;
+}
+function seat(p) {                                                   // место организации из OSM: этаж указал пользователь, либо он есть в данных
+  const b = p.b; p.fl = S.lv[p.id] ?? flo(p.lv); p.px = p.x; p.py = p.y; p.face = null; if (!b) { p.z = 0; return; } if (p.bid && p.fl == null) { p.z = heightOf(b); return; }
+  const e = facade(b, p.x, p.y, p.fl); if (e) { p.px = e.x; p.py = e.y; p.z = e.z; p.face = e; } else p.z = heightOf(b);
+}
+function reseat(b) {                                                 // этажи в доме изменились: высота, иконки, обзор камер
+  const h = heightOf(b); b.mf = Math.max(0, ...(S.inB.get(b) || []).map(p => S.lv[p.id] ?? flo(p.lv) ?? 0), ...S.objs.filter(o => o.type === 'org' && o.b === b).map(o => flo(o.floor) || 0)); for (const p of S.inB.get(b) || []) seat(p); for (const o of S.objs) if (o.b === b) place(o);
+  if (heightOf(b) !== h && !b.hid) { FV++; const k = cellKey(b); if (CELLS.has(k)) buildCell(k); } relabel();
+}
+/* Закрыта ли точка домами, если смотреть из камеры */
+function hidden(x, y, z) {
+  const [ex, ey, ez] = V.e, L = Math.hypot(ex - x, ey - y); if (L < 1) return false; const dx = (ex - x) / L, dy = (ey - y) / L, dz = (ez - z) / L, T = Math.min(L, dz > .001 ? (S.maxH - z) / dz : L, 700), seen = new Set(); if (T <= 0) return false;
+  for (let t = 0, kx = null, ky = null; ; t = Math.min(T, t + CELL / 3)) {
+    const cx = Math.floor((x + dx * t) / CELL), cy = Math.floor((y + dy * t) / CELL); if (cx !== kx || cy !== ky) { kx = cx; ky = cy; for (const i of GRID.get(cx + ':' + cy) || []) { if (seen.has(i)) continue; seen.add(i); const b = S.map.b[i]; if (b.hid) continue; const h = heightOf(b); if (h < z) continue;
+      for (const r of b.r) for (let a = 0, n = r.length; a < n; a += 2) { const c = (a + 2) % n, vx = r[c] - r[a], vy = r[c + 1] - r[a + 1], q = dx * vy - dy * vx; if (Math.abs(q) < 1e-9) continue; const wx = r[a] - x, wy = r[a + 1] - y, d = (wx * vy - wy * vx) / q, k = (wx * dy - wy * dx) / q; if (d > .05 && d < T && k >= 0 && k < 1) { const u = z + dz * d; if (u < h && u >= (b.m || 0)) return true; } } } }
+    if (t >= T) return false;
+  }
+}
 function addBuilding(m, b) {
   const H0 = heightOf(b), h = b.rf ? Math.max(b.m + .5, H0 - b.rh) : H0, z = b.m, hs = hashId(b.of || b.id), c = b.sp ? 16 + b.sp : 11 + hs % 6, r8 = (hs >>> 8) & 255, fl = b.sp === 2 || h < 3.4 ? 0 : 1;
   for (const r of b.r) for (let i = 0, n = r.length; i < n; i += 2) {
@@ -333,7 +408,7 @@ function addBuilding(m, b) {
 }
 function buildGround() {
   const m = new Mesh(60000), Q = 25000, pc = i => [i, 0, 0, 255];
-  m.g(-Q, -Q, 0, 0, ...pc(0), 0); m.g(Q, -Q, 0, 0, ...pc(0), 0); m.g(Q, Q, 0, 0, ...pc(0), 0); m.g(-Q, Q, 0, 0, ...pc(0), 0); m.i.push(0, 1, 2, 0, 2, 3);
+  const box = (a, b, c, d, k) => { const n = m.n; for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) m.g(...fromArea(u, v), 0, 0, ...pc(k), 0); m.i.push(n, n + 1, n + 2, n, n + 2, n + 3); }, { hw, hh } = AREA; box(-hw, -hh, hw, hh, 0);
   for (const k of [0, 1, 2, 4, 3]) for (const g of S.map.g) if (g.k === k) addPoly(m, g.r, pc([1, 2, 3, 4, 5][k]));
   const R = S.map.r;
   for (const r of R) if (r.c === 7) addLine(m, r.p, r.w / 2, pc(4), 1, true);
@@ -341,6 +416,7 @@ function buildGround() {
   for (const r of R) if (r.c < 5 && r.c !== 3) addLine(m, r.p, r.w / 2 + .7, pc(6), r.c < 2 ? 1.6 : r.c === 2 ? 1 : .5, r.c < 3);
   for (const c of [4, 3, 2, 1, 0]) for (const r of R) if (r.c === c) addLine(m, r.p, r.w / 2, pc(c === 0 ? 8 : c === 3 ? 5 : 7), c < 2 ? 1 : c === 2 ? .55 : .3, true);
   for (const r of R) if (r.c === 6) addLine(m, r.p, .8, pc(10), .6, false);
+  box(-Q, -Q, -hw, Q, 19); box(hw, -Q, Q, Q, 19); box(-hw, -Q, hw, -hh, 19); box(-hw, hh, hw, Q, 19); addLine(m, [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].flatMap(p => fromArea(...p)), 1, pc(20), 1.2, true, true);   // всё за границей участка закрыто
   GB = upload(m, true, GB);
 }
 const CZ = 400; let CELLS = new Map();
@@ -401,11 +477,12 @@ function buildShapes() {
   if (!gl || !S.map) return; let m = new Mesh();
   for (const o of visible()) if (!UI.draft || UI.draft.id !== o.id) addShape(m, o, UI.sel === o.id);
   DB2 = upload(m, true, DB2); m = new Mesh();
-  if (UI.draft) addShape(m, UI.draft, true);
+  if (UI.draft) addShape(m, UI.draft, true); if (UI.route) { addLine(m, UI.route.pts, 1.7, rgb('#ffffff', .95), 4.6, true); addLine(m, UI.route.pts, 1.2, rgb('#1d5fbf', 1), 3.2, true); }
   if (UI.draw && UI.draw.pts.length) { const p = UI.draw.pts, c = UI.draw.color; if (UI.draw.geom === 'poly' && p.length >= 6) addPoly(m, orient([p]), rgb(c, .28)); if (p.length >= 4) addLine(m, p, .8, rgb(c, 1), 1.8, true, UI.draw.geom === 'poly' && p.length >= 6); for (let i = 0; i < p.length; i += 2) addLine(m, [p[i], p[i + 1], p[i] + .1, p[i + 1]], 1, rgb(c, 1), 4.5, true); }
   DR = upload(m, true, DR); relabel();
 }
-function highlight(b) { if (HI) { gl.deleteVertexArray(HI.va); gl.deleteBuffer(HI.vb); gl.deleteBuffer(HI.ib); HI = null; } if (b) { const m = new Mesh(); for (const p of b.hid ? S.map.b.filter(p => p.of === b.id) : [b]) addBuilding(m, p); HI = upload(m, false); } dirty = true; }
+let HB = null, HF = null;                                          // выделенный дом и этаж
+function highlight(b, f) { HB = b || null; HF = f ?? null; if (HI) { gl.deleteVertexArray(HI.va); gl.deleteBuffer(HI.vb); gl.deleteBuffer(HI.ib); HI = null; } if (b) { const m = new Mesh(); for (const p of b.hid ? S.map.b.filter(p => p.of === b.id) : [b]) addBuilding(m, p); HI = upload(m, false); } dirty = true; }
 function initGL() {
   gl = glc.getContext('webgl2', { antialias: true, stencil: true, alpha: false, powerPreference: 'high-performance' }); if (!gl) return false;
   P1 = prog(GV, GF, ['aP', 'aN', 'aC', 'aM']); P2 = prog(BV, BF, ['aP', 'aC', 'aN']); GB = DB2 = DR = HI = null; CH = []; CELLS = new Map(); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); return true;
@@ -415,11 +492,11 @@ glc.addEventListener('webglcontextrestored', () => { if (initGL() && S.map) { bu
 
 /* ───────── 7. Камера и жесты ───────── */
 const FOV = 36 * Math.PI / 180, TAN = Math.tan(FOV / 2), MAXP = 1.22;
-const C = { x: 0, y: -250, d: 1500, b: -.35, p: .92 };
+const C = { x: AREA.x, y: AREA.y, d: 1500, b: AREA.b, p: .9 };
 let V = null;
 const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; };
 function setCam() {
-  C.x = clamp(C.x, X0, X1); C.y = clamp(C.y, Y0, Y1); C.d = clamp(C.d, 90, 7500); C.p = clamp(C.p, 0, MAXP);
+  { const [u, v] = toArea(C.x, C.y); if (Math.abs(u) > AREA.hw || Math.abs(v) > AREA.hh) [C.x, C.y] = fromArea(clamp(u, -AREA.hw, AREA.hw), clamp(v, -AREA.hh, AREA.hh)); } C.d = clamp(C.d, 60, 4600); C.p = clamp(C.p, 0, MAXP);
   const sb = Math.sin(C.b), cb = Math.cos(C.b), sp = Math.sin(C.p), cp = Math.cos(C.p);
   const f = [sb * sp, cb * sp, -cp], r = [cb, -sb, 0], u = [sb * cp, cb * cp, sp], e = [C.x - f[0] * C.d, C.y - f[1] * C.d, C.d * cp], as = W / H, n = Math.max(2, C.d * .08), F = C.d * 3 + 16000;
   const dt = a => -(a[0] * e[0] + a[1] * e[1] + a[2] * e[2]);
@@ -471,7 +548,7 @@ glc.addEventListener('pointermove', e => {
     if (G.mode === 'tilt') C.p -= (m.y - o.y) * .006;
     else {
       const g = groundAt(o.x, o.y, 6); let da = m.a - o.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; G.ra = (G.ra || 0) + da;
-      if (Math.abs(G.ra) > .16) G.tw = true; C.d = clamp(C.d * o.d / Math.max(20, m.d), 90, 7500); if (G.tw) C.b -= da; setCam();
+      if (Math.abs(G.ra) > .16) G.tw = true; C.d = clamp(C.d * o.d / Math.max(20, m.d), 60, 4600); if (G.tw) C.b -= da; setCam();
       const h = g && groundAt(m.x, m.y, 6); if (h) { C.x += g[0] - h[0]; C.y += g[1] - h[1]; }
     }
     G.m = m; setCam();
@@ -515,6 +592,8 @@ const IC = {
   org: 'M4 21V5l9-2v18M13 9h7v12M3 21h18M7 8h2M7 12h2M7 16h2M16.500 13h.5M16.500 17h.5', camera: 'M4 8.500l12-4 2.200 6.500-12 4zM18 7.500l3 1M9 14l-1 4H3M3 15v6', note: 'M5 3h14v12l-5 6H5zM14 21v-6h5M8.500 8h7M8.500 12h4', event: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M9 15.500l2 2 4-4',
   door: 'M6 21V3h12v18M3 21h18M14 12h.5', gate: 'M4 21V5M4 9h17v4H4M9 9v4M14 9v4M2 21h5', parking: 'M9 20V4h5a4.500 4.500 0 010 9H9', zone: 'M5 6l9-2 6 7-4 9-11-2z', route: 'M8 19h7a4 4 0 000-8H9a4 4 0 010-8h7M5 19h.5M19 3h.5',
   star: 'M12 3l2.700 5.800 6.300.8-4.600 4.400 1.200 6.300-5.600-3.100-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z', flag: 'M6 21V4h13l-3 4 3 4H6', key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l3 3', alert: 'M12 4l9 16H3zM12 10v4M12 17v.2', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', car: 'M4 17v-5l2-5h12l2 5v5zM6 17v2M18 17v2M7.500 13.500h.5M16 13.500h.5M4.500 11h15', tree: 'M12 21v-7M12 3l6 11H6z', box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', wifi: 'M3 10a13 13 0 0118 0M6.500 13.500a8 8 0 0111 0M12 18v.2',
+  med: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5z', pill: 'M5 13l8-8a4.200 4.200 0 016 6l-8 8a4.200 4.200 0 01-6-6zM9 9l6 6', kid: 'M12 3a3 3 0 100 6 3 3 0 000-6zM5 21l3-9h8l3 9zM12 12v5', cap: 'M2 9l10-5 10 5-10 5zM6 11.500V16c3 3 9 3 12 0v-4.500M22 9v6', book: 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14', bank: 'M3 9l9-5 9 5zM5 9v9M10 9v9M14 9v9M19 9v9M3 20h18', law: 'M12 4v16M7 20h10M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z', food: 'M7 3v18M4 3v5a3 3 0 006 0V3M17 21V3c-3 2-3.500 7-2 10h2', bed: 'M3 19V6M3 16h18v3M21 16v-3a3 3 0 00-3-3h-8v6M6.500 10a1.500 1.500 0 100 3 1.500 1.500 0 000-3z', basket: 'M3 10h18l-2 10H5zM8 10l3-6M16 10l-3-6', bag: 'M5 8h14l1 13H4zM9 8V7a3 3 0 016 0v1', cut: 'M7.500 8L20 18M7.500 16L20 6M5.500 4a2.500 2.500 0 100 5 2.500 2.500 0 000-5zM5.500 15a2.500 2.500 0 100 5 2.500 2.500 0 000-5z', gym: 'M6 7v10M3 9.500v5M18 7v10M21 9.500v5M6 12h12', church: 'M12 2v7M9 5h6M5 21v-8l7-4 7 4v8zM12 21v-4', case: 'M4 8h16v12H4zM9 8V5h6v3M4 13h16',
+  meet: 'M8 5a3 3 0 100 6 3 3 0 000-6zM16 5a3 3 0 100 6 3 3 0 000-6zM2 20c0-4 2-6 6-6 2 0 3 .5 4 1.500 1-1 2-1.500 4-1.500 4 0 6 2 6 6z', cal: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4', lock: 'M5 11h14v10H5zM8 11V8a4 4 0 018 0v3M12 15v2', face: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9v1.500M15 9v1.500M12 9v4h-1M9 15.500c2 1.500 4 1.500 6 0', del: 'M9 5h12v14H9l-6-7zM12 9l6 6M18 9l-6 6',
   search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', list: 'M8 6h12M8 12h12M8 18h12M4 6h.2M4 12h.2M4 18h.2', x: 'M6 6l12 12M18 6L6 18', filter: 'M4 5h16l-6 8v6l-4 2v-8z', north: 'M12 3l5 9H7zM7 12l5 9 5-9', me: 'M20 4L4 11l7 2 2 7z', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', photo: 'M4 7h4l2-3h4l2 3h4v13H4zM12 10a3.500 3.500 0 100 7 3.500 3.500 0 000-7z', back: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', phone: 'M6 3h4l2 5-2.500 1.500a11 11 0 005 5L16 12l5 2v4a2 2 0 01-2 2A16 16 0 014 5a2 2 0 012-2z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-3', trash: 'M5 7h14M9 7V4h6v3M7 7l1 14h8l1-14', street: 'M8 21L10 3M16 21L14 3M12 5v3M12 11v3M12 17v3', pin: 'M12 21s7-6.500 7-11.500a7 7 0 10-14 0C5 14.500 12 21 12 21zM12 7.500a2 2 0 100 4 2 2 0 000-4z'
 };
 const ic = (n, s) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${s ? ` style="width:${s}px;height:${s}px"` : ''}><path d="${IC[n] || IC.pin}"/></svg>`;
@@ -535,7 +614,10 @@ function textSprite(t, size, weight, col, one) {
   const m = measure(t, size, weight, one);
   return sprite(t + '|' + size + weight + col + dark, m.w, m.h, c => { c.font = m.font; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 3.4; c.strokeStyle = dark ? 'rgba(18,14,20,.92)' : 'rgba(255,251,246,.94)'; c.fillStyle = col; m.l.forEach((l, i) => { const y = 3 + m.lh * (i + .5); c.strokeText(l, m.w / 2, y); c.fillText(l, m.w / 2, y); }); });
 }
-function pinSprite(o, sel) { const c = colorOf(o), i = typeOf(o).icon, r = sel ? 21 : 16, w = r * 2 + 8; return sprite('pin' + c + i + r, w, w, x => { x.shadowColor = 'rgba(30,10,10,.35)'; x.shadowBlur = 4; x.shadowOffsetY = 1; x.fillStyle = '#fff'; x.beginPath(); x.arc(w / 2, w / 2, r, 0, 7); x.fill(); x.shadowColor = 'transparent'; x.fillStyle = c; x.beginPath(); x.arc(w / 2, w / 2, r - 2, 0, 7); x.fill(); const k = r / 18; x.translate(w / 2 - 12 * k, w / 2 - 12 * k); x.scale(k, k); x.strokeStyle = '#fff'; x.lineWidth = 2.2; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[i] || IC.pin)); }); }
+/* Значок организации. Бледный, с пунктиром — этаж не указан, показан на первом */
+function catSprite(g, faint, big) { const k = CAT[g] || CAT.office, r = big ? 15 : 11.5, w = r * 2 + 6; return sprite('cat' + k.id + (faint ? 'f' : '') + r + dark, w, w, x => { const m = w / 2; x.beginPath(); x.arc(m, m, r, 0, 7); x.fillStyle = faint ? (dark ? 'rgba(46,38,44,.9)' : 'rgba(255,253,251,.92)') : k.c; x.fill(); x.lineWidth = 1.6; x.strokeStyle = faint ? k.c : '#fff'; if (faint) x.setLineDash([3, 2.4]); x.stroke(); x.setLineDash([]); const q = r / 17; x.translate(m - 12 * q, m - 12 * q); x.scale(q, q); x.strokeStyle = faint ? (dark ? '#d9c8c0' : k.c) : '#fff'; x.lineWidth = 2.3; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[k.i])); }); }
+function pinSprite(o, sel) { const c = colorOf(o), i = o.type === 'org' && CAT[o.cg] && o.cg !== 'office' ? CAT[o.cg].i : typeOf(o).icon, r = sel ? 21 : 16, w = r * 2 + 8, faint = o.face && o.fl == null && o.type === 'org'; return sprite('pin' + c + i + r + (faint ? 'f' : ''), w, w, x => { x.shadowColor = 'rgba(30,10,10,.35)'; x.shadowBlur = 4; x.shadowOffsetY = 1; x.fillStyle = '#fff'; x.beginPath(); x.arc(w / 2, w / 2, r, 0, 7); x.fill(); x.shadowColor = 'transparent'; x.fillStyle = x.strokeStyle = c; x.beginPath(); x.arc(w / 2, w / 2, r - 2, 0, 7); if (faint) { x.lineWidth = 2; x.setLineDash([4, 3]); x.stroke(); x.setLineDash([]); } else x.fill(); const k = r / 18; x.translate(w / 2 - 12 * k, w / 2 - 12 * k); x.scale(k, k); x.strokeStyle = faint ? c : '#fff'; x.lineWidth = 2.2; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[i] || IC.pin)); }); }
+const stem = (o, sel) => o.face ? 0 : sel ? 38 : 30;                   // то, что стоит на фасаде, рисуем ровно на своём этаже, без ножки
 let hits = [], LAB = [], PINS = [], labT = -1e9, labOld = false, shown = new Set();
 const relabel = () => { labT = -1e9; dirty = true; };
 const LZ = 150;                                                      // места и номера домов разложены по квадратам 150 м
@@ -546,10 +628,10 @@ function layout() {
   const free = (x, y, w, h) => { const a = x - w / 2, b = y - h / 2, c = x + w / 2, d = y + h / 2; if (c < 0 || a > W || d < 0 || b > H) return false; for (const q of boxes) if (a < q[2] && c > q[0] && b < q[3] && d > q[1]) return false; boxes.push([a, b, c, d]); return true; };
   const far = (x, y) => Math.hypot(x - V.e[0], y - V.e[1], V.e[2]);
   const mine = visible().filter(o => !UI.draft || UI.draft.id !== o.id); if (UI.draft && UI.draft.xy) mine.push(UI.draft);
-  const A = []; for (const o of mine) { const p = project(o.xy[0], o.xy[1], o.z || 0); if (p && p[2] < 9000 && p[0] > -60 && p[0] < W + 60 && p[1] > -60 && p[1] < H + 90) A.push([o, p, o === UI.draft || UI.sel === o.id]); }
+  const A = []; for (const o of mine) { const p = project(...o.at); if (p && p[2] < 9000 && p[0] > -60 && p[0] < W + 60 && p[1] > -60 && p[1] < H + 90) A.push([o, p, o === UI.draft || UI.sel === o.id]); }
   A.sort((a, b) => b[2] - a[2] || a[1][2] - b[1][2]);
-  for (const [o, p, sel] of A) { const y = p[1] - (sel ? 38 : 30); if (sel) boxes.push([p[0] - 22, y - 22, p[0] + 22, y + 22]); const pin = sel || free(p[0], y, 30, 30), it = { o, sel, pin, t: null }; PINS.push(it); if (pin) T.push([it, p, y]); }
-  for (const [it, p, y] of T) { const { o, sel } = it; if (o.title && (sel || C.d < 1400)) { const c = dark ? '#fff' : '#261b18', m = measure(o.title, 13, 700); if (sel || free(p[0], y - 20 - m.h / 2, m.w, m.h)) it.t = [o.title, 13, 700, c]; } }
+  for (const [o, p, sel] of A) { const y = p[1] - stem(o, sel); if (sel) boxes.push([p[0] - 22, y - 22, p[0] + 22, y + 22]); const pin = sel || free(p[0], y, 30, 30), it = { o, sel, pin, t: null, back: !sel && !!o.face && C.p > .25 && C.d < 1500 && hidden(...o.at) }; PINS.push(it); if (pin) T.push([it, p, y]); }
+  for (const [it, p, y] of T) { const { o, sel } = it; if (o.title && (sel || C.d < 1400) && !(o.face && o.b === HB && C.p > .3)) { const c = dark ? '#fff' : '#261b18', m = measure(o.title, 13, 700); if (sel || free(p[0], y - 20 - m.h / 2, m.w, m.h)) it.t = [o.title, 13, 700, c]; } }
   if (!S.set.labels) return;
   const ink = dark ? '#efe2dc' : '#3a2a26', L = [[6500, 13], [3600, 13], [1700, 12], [1700, 12], [600, 12]], on = q => q && q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H;
   const add = (t, size, weight, col, x, y, z, oy, more) => { const q = project(x, y, z); if (!on(q)) return false; const m = measure(t, size, weight); if (!free(q[0], q[1] + (oy === 'dot' ? m.h / 2 + 3 : oy), m.w, m.h + (oy === 'dot' ? 8 : 0))) return false; LAB.push({ t, size, weight, col, x, y, z, oy, ...more }); return true; };
@@ -559,9 +641,24 @@ function layout() {
     const d = far(l[0], l[1]); if (d > lim) continue; const a = project(l[0], l[1], 0); if (!on(a)) continue; const k = d * .02, b = project(l[0] + l[2] * k, l[1] + l[3] * k, 0); if (!b) continue; const an = Math.atan2(b[1] - a[1], b[0] - a[0]), cs = Math.abs(Math.cos(an)), sn = Math.abs(Math.sin(an)), m = measure(g.n, size, 600, true);
     if (!free(a[0], a[1], m.w * cs + m.h * sn, m.w * sn + m.h * cs)) continue; LAB.push({ st: l, k, t: g.n, size, x: l[0], y: l[1] }); if (++n > 45) break; } }
   const near = (k, R, max, lim, f) => { const l = []; for (const e of binNear(C.x, C.y, R, k)) { const x = k ? e.c[0] : e.x, y = k ? e.c[1] : e.y, d = far(x, y); if (d < lim) l.push([e, d + (shown.has(e) ? -200 : 0)]); } l.sort((a, b) => a[1] - b[1]); let c = 0, tries = 0; for (const q of l) { if (c >= max || tries++ > 500) break; if (f(q[0])) { c++; next.add(q[0]); } } }, next = new Set();
-  if (S.set.poi && C.d < 800) near(0, Math.min(500, C.d * 1.1), 36, 700, p => !p.own && !p.dup && add(p.n, 12, 500, dark ? '#d8c3e6' : '#5a3d78', p.x, p.y, p.z || 0, 'dot', { p, dot: 1 }));
-  if (C.d < 600) near(1, Math.min(420, C.d), 40, 560, b => add(b.u, 11, 600, dark ? '#cdb5ab' : '#7a4a3c', b.c[0], b.c[1], heightOf(b), 0));
+  const poi = (p, far_) => {
+    if (p.own || (p.dup && !far_)) return false; const q = project(p.px, p.py, p.z || 0); if (!on(q) || (p.face && C.p > .25 && C.d < 900 && hidden(p.px, p.py, p.z))) return false; if (!free(q[0], q[1], far_ ? 26 : 23, far_ ? 26 : 23)) return false;
+    const m = measure(p.n, 12, 500), t = (far_ ? C.d < 1300 : C.d < 700) && !(HB && p.b === HB && C.p > .3) && free(q[0], q[1] + 14 + m.h / 2, m.w, m.h); LAB.push({ ico: p.g || 'office', faint: !!p.face && p.fl == null, big: far_, t: t ? p.n : '', size: 12, weight: 500, col: dark ? '#e6d8d2' : '#43302b', x: p.px, y: p.py, z: p.z || 0, p }); return true;
+  };
+  if (S.cat) { const l = S.map.p.filter(p => !p.s && p.g === S.cat).map(p => [p, far(p.px, p.py)]).sort((a, b) => a[1] - b[1]); let c = 0; for (const [p] of l) if (poi(p, true) && ++c > 90) break; }
+  else if (S.set.poi && C.d < 800) near(0, Math.min(500, C.d * 1.1), 44, 700, p => poi(p));
+  if (C.d < 600) near(1, Math.min(420, C.d), 40, 560, b => !(C.p > .25 && hidden(b.c[0], b.c[1], heightOf(b) + .2)) && add(b.u, 11, 600, dark ? '#cdb5ab' : '#7a4a3c', b.c[0], b.c[1], heightOf(b), 0));
   shown = next;
+}
+/* Этажи на фасаде выделенного дома: линии между этажами и номера на самой заметной стене */
+function floorMarks(b, cur) {
+  const n = floorsOf(b); if (C.p < .3 || n < 2) return; const fh = floorH(b), H1 = n * fh, r = b.r[0], es = [];
+  for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length, vx = r[j] - r[i], vy = r[j + 1] - r[i + 1]; if (vy * (V.e[0] - r[i]) - vx * (V.e[1] - r[i + 1]) <= 0) continue; const p = project(r[i], r[i + 1], H1 / 2), q = project(r[j], r[j + 1], H1 / 2); if (p && q && Math.abs(p[0] - q[0]) > 18) es.push([Math.abs(p[0] - q[0]), r[i], r[i + 1], r[j], r[j + 1], vx, vy]); }
+  es.sort((a, c) => c[0] - a[0]); const e = es.slice(0, 5).find(e => { const L = Math.hypot(e[5], e[6]); return !hidden((e[1] + e[3]) / 2 + e[6] / L * .5, (e[2] + e[4]) / 2 - e[5] / L * .5, H1 * .8); }) || es[0]; if (!e) return;
+  const A = z => project(e[1], e[2], z), B = z => project(e[3], e[4], z), a0 = A(0), a1 = A(fh); if (!a0 || !a1) return; const st = Math.abs(a1[1] - a0[1]), k = st >= 12 ? 1 : st >= 6 ? 2 : 5; const lft = a0[0] < (B(0) || a0)[0];
+  if (cur > 0 && cur <= n) { const p = [A((cur - 1) * fh), B((cur - 1) * fh), B(cur * fh), A(cur * fh)]; if (p.every(Boolean)) { ctx.fillStyle = dark ? 'rgba(255,138,143,.5)' : 'rgba(255,255,255,.55)'; ctx.beginPath(); p.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.fill(); } }
+  ctx.strokeStyle = dark ? 'rgba(255,235,230,.55)' : 'rgba(255,255,255,.8)'; ctx.lineWidth = 1; ctx.beginPath(); if (st > 5) for (let i = 1; i < n; i++) { const p = A(i * fh), q = B(i * fh); if (p && q) { ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); } } ctx.stroke();
+  for (let i = 1; i <= n; i++) { if (i !== cur && i !== n && i % k && i !== 1) continue; const p = (lft ? A : B)((i - .5) * fh); if (!p) continue; const s = textSprite(String(i), i === cur ? 15 : 12, 700, i === cur ? (dark ? '#ff8a8f' : '#a3243b') : dark ? '#fff' : '#261b18', true); ctx.drawImage(s, p[0] - s.w - 1, p[1] - s.h / 2, s.w, s.h); }
 }
 function overlay(now) {
   if (now - labT > 170) { layout(); labT = now; labOld = false; } else labOld = true;
@@ -570,15 +667,18 @@ function overlay(now) {
   for (const l of LAB) {
     const q = project(l.x, l.y, l.z || 0); if (out(q, 80)) continue;
     if (l.st) { const b = project(l.x + l.st[2] * l.k, l.y + l.st[3] * l.k, 0); if (!b) continue; let an = Math.atan2(b[1] - q[1], b[0] - q[0]); if (an > Math.PI / 2) an -= Math.PI; if (an < -Math.PI / 2) an += Math.PI; ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(an); put(textSprite(l.t, l.size, 600, dark ? '#d9c8c0' : '#5b4640', true), 0, 0); ctx.restore(); continue; }
-    const s = textSprite(l.t, l.size, l.weight, l.col); if (l.dot) { ctx.fillStyle = l.col; ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, 7); ctx.fill(); put(s, q[0], q[1] + s.h / 2 + 4); } else put(s, q[0], q[1] + l.oy);
-    if (l.p) hits.push({ x: q[0], y: q[1] + (l.dot ? 8 : 0), r: l.dot ? 14 : 20, p: l.p });
+    if (l.ico) { const k = catSprite(l.ico, l.faint, l.big); if (l.t) { const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + k.h / 2 + s.h / 2 - 2); } put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 18, p: l.p }); continue; }
+    const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + l.oy);
+    if (l.p) hits.push({ x: q[0], y: q[1], r: 20, p: l.p });
   }
+  if (HB) floorMarks(HB, HF);
   for (let i = PINS.length - 1; i >= 0; i--) {
-    const { o, sel, pin, t } = PINS[i], p = project(o.xy[0], o.xy[1], o.z || 0); if (out(p, 90)) continue; const c = colorOf(o);
+    const { o, sel, pin, t, back } = PINS[i], p = project(...o.at); if (out(p, 90)) continue; const c = colorOf(o); ctx.globalAlpha = back ? .4 : 1;
     if (!pin) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.fill(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, 7); ctx.fill(); hits.push({ x: p[0], y: p[1], r: 16, o }); continue; }
-    const y = p[1] - (sel ? 38 : 30); ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(p[0], y); ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 7); ctx.fill(); put(pinSprite(o, sel), p[0], y); hits.push({ x: p[0], y, r: 24, o });
+    const y = p[1] - stem(o, sel); if (!o.face) { ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(p[0], y); ctx.lineTo(p[0], p[1]); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 7); ctx.fill(); } put(pinSprite(o, sel), p[0], y); hits.push({ x: p[0], y, r: 24, o });
     if (t) { const s = textSprite(...t); put(s, p[0], y - (sel ? 25 : 19) - s.h / 2); }
   }
+  ctx.globalAlpha = 1; if (UI.route) UI.route.stops.forEach((e, i) => { const p = project(e[0], e[1], e[2]); if (out(p, 20)) return; const x = p[0] + 15, y = p[1] - (e[3] ? 14 : 44); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.fillStyle = '#1d5fbf'; ctx.beginPath(); ctx.arc(x, y, 9.5, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '700 12px ' + FF; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(i + 1, x, y + .5); });
   if (UI.me) { const p = project(UI.me[0], UI.me[1], 0); if (p) { const r = clamp(UI.me[2] / (p[2] * 2 * TAN / H), 0, 300); ctx.fillStyle = 'rgba(38,112,232,.16)'; ctx.beginPath(); ctx.ellipse(p[0], p[1], r, r * Math.max(.2, Math.cos(C.p)), 0, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p[0], p[1], 10, 0, 7); ctx.fill(); ctx.fillStyle = '#2670e8'; ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 7); ctx.fill(); } }
   const t3 = $('#side button'); if (t3) { const l = C.p < .3 ? '3D' : '2D'; if (t3.textContent !== l) t3.textContent = l; }
   const n = $('#north svg'); if (n) n.style.transform = `rotate(${-C.b}rad)`;
@@ -598,6 +698,7 @@ function loop(t) {
 const BASE = [
   { id: 'org', name: 'Организация', many: 'Организации', icon: 'org', color: '#a3243b', geom: 'point', f: ['cat', 'phone', 'email', 'site', 'hours', 'floor', 'contacts'] },
   { id: 'camera', name: 'Камера', many: 'Камеры', icon: 'camera', color: '#1d5fbf', geom: 'point', f: ['cam', 'link', 'contacts'] },
+  { id: 'meet', name: 'Встреча', many: 'Встречи', icon: 'meet', color: '#0f6e6a', geom: 'point', f: ['date', 'time', 'meet', 'link', 'contacts', 'floor'] },
   { id: 'note', name: 'Заметка', many: 'Заметки', icon: 'note', color: '#b86a00', geom: 'point', f: ['date'] },
   { id: 'event', name: 'Событие', many: 'События', icon: 'event', color: '#7a3fb0', geom: 'point', f: ['date', 'time'] },
   { id: 'door', name: 'Вход', many: 'Входы', icon: 'door', color: '#19794f', geom: 'point', f: ['access'] },
@@ -608,22 +709,28 @@ const BASE = [
 const COLORS = ['#a3243b', '#d14b1f', '#b86a00', '#5d7a12', '#19794f', '#0b7685', '#1d5fbf', '#3a49c4', '#7a3fb0', '#c2187a', '#5c5350'];
 const ICONS = ['star', 'flag', 'key', 'alert', 'home', 'car', 'tree', 'box', 'bolt', 'wifi', 'org', 'pin'];
 const allTypes = () => [...BASE, ...S.types];
+const typeById = id => allTypes().find(t => t.id === id);
 const typeOf = o => allTypes().find(t => t.id === o.type) || { id: o.type, name: 'Объект', many: 'Объекты', icon: 'pin', color: '#5c5350', geom: o.g ? 'line' : 'point', f: [] };
 const colorOf = o => o.color || typeOf(o).color;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function place(o) {                                                  // экранные координаты объекта из широты и долготы
   if (o.g) { o.pts = o.g.flatMap(p => toXY(p[0], p[1])); if (typeOf(o).geom === 'poly' && o.pts.length >= 6) { const c = center(o.pts); o.xy = inRing(o.pts, ...c) ? c : [o.pts[0], o.pts[1]]; } else { const k = Math.floor(o.pts.length / 4) * 2; o.xy = [o.pts[k], o.pts[k + 1]]; } o.z = 0; }
-  else { o.xy = toXY(o.p[0], o.p[1]); const b = S.map && findAt(S.map.b, GRID, ...o.xy); o.z = o.type === 'camera' ? (o.height || 4) : b ? heightOf(b) : 0; }
+  else {
+    o.xy = toXY(o.p[0], o.p[1]); const wall = S.map && /^(org|meet|door|gate)$/.test(o.type), b = !S.map ? null : wall ? S.nearB(...o.xy) : findAt(S.map.b, GRID, ...o.xy); o.b = wall ? b : null; o.face = null; o.at = null; if (o.type === 'org') o.cg = catOf(o.cat, o.title, '');
+    if (wall && b) { const g = o.type === 'meet' && orgOf(o), whole = o.type === 'org' && o.osm && S.poi.get(o.osm); o.fl = flo(o.floor) ?? (g ? flo(g.floor) : null); if (!(whole && whole.bid && o.fl == null)) { const e = facade(b, ...o.xy, /door|gate/.test(o.type) ? 1 : o.fl); if (e) { o.face = e; o.at = [e.x, e.y, e.z]; o.z = e.z; } } }
+    if (!o.at) o.z = o.type === 'camera' ? (o.height || 4) : b ? heightOf(b) : 0;
+  }
+  if (!o.at) o.at = [o.xy[0], o.xy[1], o.z];
   return o;
 }
-const plain = o => { const { xy, pts, z, addP, delP, ...r } = o; return r; };
+const plain = o => { const { xy, pts, z, addP, delP, b, cg, face, at, fl, ...r } = o; return r; };
 const pass = o => (!S.only.size || S.only.has(o.type)) && (!S.tags.size || (o.tags || []).some(t => S.tags.has(t))) && (!S.photo || o.ph > 0) && (!S.contact || (o.contacts || []).length > 0);
 const filtering = () => S.only.size || S.tags.size || S.photo || S.contact;
-const visible = () => S.set.mine ? S.objs.filter(pass) : [];
-const byId = id => S.objs.find(o => o.id === id), orgOf = o => o.org ? byId(o.org) : null, camsOf = o => S.objs.filter(c => c.type === 'camera' && c.org === o.id);
+const visible = () => S.cat ? S.objs.filter(o => o.type === 'org' && o.cg === S.cat) : S.set.mine ? S.objs.filter(pass) : [];
+const byId = id => S.objs.find(o => o.id === id), orgOf = o => o.org ? byId(o.org) : null, camsOf = o => S.objs.filter(c => c.type === 'camera' && c.org === o.id), meetsOf = o => S.objs.filter(c => c.type === 'meet' && c.org === o.id);
 const callList = o => { const g = orgOf(o), l = (o.contacts || []).map(c => ({ ...c })); if (g) { const cs = (g.contacts || []).filter(c => !o.con || c.id === o.con); l.push(...cs.map(c => ({ ...c, org: g.title }))); if (g.phone && !(o.con && cs.length)) l.push({ n: g.title, r: 'Телефон организации', p: g.phone }); } return l; };
-const hay = o => { const g = o.type === 'camera' && orgOf(o); return [o.title, typeOf(o).name, o.desc, o.addr, o.cat, o.phone, o.email, o.site, o.owner, g && g.title, ...(o.tags || []), ...[...(o.contacts || []), ...(g && g.contacts || [])].flatMap(c => [c.n, c.r, c.p])].filter(Boolean).join(' ').toLowerCase(); };
+const hay = o => { const g = orgOf(o); return [o.title, typeOf(o).name, o.desc, o.addr, o.cat, o.phone, o.email, o.site, o.owner, g && g.title, ...(o.tags || []), ...[...(o.contacts || []), ...(g && g.contacts || [])].flatMap(c => [c.n, c.r, c.p])].filter(Boolean).join(' ').toLowerCase(); };
 /* Часы работы: из записи OSM (Mo-Fr 09:00-18:00) в русскую и обратно, плюс «открыто сейчас» */
 const DN = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], DR_ = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 function parseHours(v) {
@@ -656,7 +763,7 @@ async function shrink(file) {
   try { const im = new Image(); im.src = url; await im.decode(); const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .82)); return await b.arrayBuffer(); }
   finally { URL.revokeObjectURL(url); }
 }
-const photosOf = id => DB.run('photos', 'readonly', s => s.index('obj').getAll(id));
+const photosOf = async id => Promise.all((await DB.run('photos', 'readonly', s => s.index('obj').getAll(id))).map(readPhoto));
 const urls = new Set(); const purl = b => { const u = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); urls.add(u); return u; };
 const freeUrls = () => { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); };
 
@@ -667,8 +774,8 @@ let act = {};                                                        // обра
 const run = e => { const b = e.target.closest('[data-a]'); if (b) { const f = act[b.dataset.a] || ACT[b.dataset.a]; if (f) f(b.dataset.v, b); } };
 document.addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.map) chrome(); });   // новый день: пересчитать срочные
-function open(title, html, buttons, handlers, cls = '') { act = handlers || {}; UI.onInput = null; $('#sheet h2').textContent = title; body.innerHTML = html; foot.innerHTML = buttons || ''; body.scrollTop = 0; sheet.className = 'on ' + cls; $('#bar').hidden = true; }
-function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); $('#bar').hidden = false; act = {}; UI.onInput = null; UI.build = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0); }
+function open(title, html, buttons, handlers, cls = '') { act = handlers || {}; UI.inCat = false; UI.onMe = null; UI.onInput = null; $('#sheet h2').textContent = title; body.innerHTML = html; foot.innerHTML = buttons || ''; body.scrollTop = 0; sheet.className = 'on ' + cls; $('#bar').hidden = true; }
+function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); $('#bar').hidden = false; act = {}; UI.onInput = null; UI.build = null; UI.inCat = false; UI.onMe = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0); }
 body.addEventListener('input', e => UI.onInput && UI.onInput(e)); body.addEventListener('change', e => UI.onInput && UI.onInput(e));
 { const h = $('#sheet header'); let y0 = null; h.addEventListener('pointerdown', e => { if (!e.target.closest('button')) { y0 = e.clientY; h.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; } }); h.addEventListener('pointermove', e => { if (y0 != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; }); const end = e => { if (y0 == null) return; const d = e.clientY - y0; y0 = null; sheet.style.transition = sheet.style.transform = ''; if (d > 90) ACT.close(); }; h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end); }
 let tt; const toast = s => { const t = $('#toast'); t.textContent = s; t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => t.className = '', 2800); };
@@ -676,12 +783,15 @@ const ask = (title, text, ok, no = 'Отмена') => new Promise(r => { const d
 const dotIcon = t => `<span class="ico" style="background:${t.color}">${ic(t.icon, 22)}</span>`;
 
 function chrome() {
-  const n = visible().length;
+  const n = S.objs.filter(pass).length;
   $('#find').innerHTML = ic('search', 22) + '<span>Улица, дом, мой объект</span>'; $('#find').dataset.a = 'list'; $('#find').dataset.v = 'focus';
   $('#unf').hidden = !filtering(); $('#unf').textContent = `${n} из ${S.objs.length} ×`; $('#unf').dataset.a = 'clear'; $('#unf').setAttribute('aria-label', 'Сбросить фильтр'); { const u = urgent().length; $('#urg').hidden = !u; $('#urg').textContent = 'Срочно: ' + u; $('#urg').dataset.a = 'urgent'; }
   $('#side').innerHTML = `<button data-a="tilt" aria-label="Наклон карты">${C.p < .3 ? '3D' : '2D'}</button><button id="north" data-a="north" aria-label="Север вверх">${ic('north')}</button><button data-a="me" class="${UI.watch ? 'on' : ''}" aria-label="Где я">${ic('me')}</button>`;
   $('#bar').innerHTML = `<button data-a="list">${ic('list')}Объекты</button><button class="main" data-a="add">${ic('plus')}Добавить</button><button data-a="more" aria-label="Настройки">${ic('gear')}</button>`;
   $('#sheet .x').innerHTML = ic('x', 20); $('#sheet .x').dataset.a = 'close'; relabel();
+  const td_ = S.objs.filter(o => o.type === 'meet' && o.date === iso(new Date()) && o.st !== 'cancel' && o.st !== 'done').length, cur = CAT[S.cat];
+  const h = (UI.route ? `<button class="on" data-a="unroute">${ic('route', 18)}Маршрут ×</button>` : '') + (cur ? `<button class="on" data-a="cat" data-v="">${ic(cur.i, 18)}${cur.n} ×</button><button data-a="cat" data-v="${cur.id}">Список</button>` : '') + (td_ ? `<button data-a="day">${ic('meet', 18)}Сегодня: ${td_}</button>` : '') + CATS.filter(c => c !== cur).map(c => `<button data-a="cat" data-v="${c.id}"><i style="color:${c.c}">${ic(c.i, 18)}</i>${c.n}</button>`).join('');
+  if (UI.catH !== h) { UI.catH = h; $('#cats').innerHTML = h; if (cur || UI.route) $('#cats').scrollLeft = 0; }
 }
 function refresh() { buildShapes(); chrome(); }
 
@@ -693,10 +803,11 @@ const ACT = {
   me() {
     if (UI.watch) { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; UI.me = null; return chrome(); }
     if (!navigator.geolocation) return toast('Геолокация недоступна'); let first = true;
-    UI.watch = navigator.geolocation.watchPosition(p => { const [x, y] = toXY(p.coords.latitude, p.coords.longitude); UI.me = [x, y, p.coords.accuracy]; dirty = true; if (first) { first = false; if (x < X0 || x > X1 || y < Y0 || y > Y1) toast('Вы за пределами карты Кентрона'); else fly({ x, y, d: Math.min(C.d, 700) }); } }, e => { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; chrome(); toast(e.code === 1 ? 'Разрешите доступ к геопозиции в Настройках iPhone' : 'Не удалось определить место'); }, { enableHighAccuracy: true, maximumAge: 5000 }); chrome();
+    UI.watch = navigator.geolocation.watchPosition(p => { const [x, y] = toXY(p.coords.latitude, p.coords.longitude); UI.me = [x, y, p.coords.accuracy]; dirty = true; if (first) { first = false; if (!inArea(x, y)) toast('Вы за пределами карты'); else if (!UI.onMe) fly({ x, y, d: Math.min(C.d, 700) }); } if (UI.onMe) UI.onMe(); }, e => { navigator.geolocation.clearWatch(UI.watch); UI.watch = 0; chrome(); toast(e.code === 1 ? 'Разрешите доступ к геопозиции в Настройках iPhone' : 'Не удалось определить место'); }, { enableHighAccuracy: true, maximumAge: 5000 }); chrome();
   },
   list(v) { showList(v === 'focus'); }, add() { pickType(); }, more() { showMore(); },
   obj(id) { const o = S.objs.find(o => o.id === id); if (o) showObj(o, true); },
+  cat(v) { if (v) showCat(v); else { S.cat = ''; S.cf = {}; UI.onMe = null; if (UI.inCat) close(); refresh(); } }, day(v) { showDay(v || iso(new Date())); }, unroute() { UI.route = null; refresh(); },
 };
 
 /* Нажатия на карту */
@@ -710,7 +821,7 @@ UI.tap = (x, y) => {
   if (sheet.classList.contains('on')) close();
 };
 UI.long = (x, y) => { if (UI.draw || UI.draft) return; const h = spot(x, y); if (h) pickType(h); };
-function spot(x, y) { const b = pickBuilding(x, y); if (b) return b; const g = groundAt(x, y); return g && { x: g[0], y: g[1], z: 0 }; }
+function spot(x, y) { const b = pickBuilding(x, y); if (b) return b; const g = groundAt(x, y); if (g && !inArea(g[0], g[1])) { toast('Это место за пределами карты'); return null; } return g && { x: g[0], y: g[1], z: 0 }; }
 
 /* Список, поиск, фильтры */
 function showList(focus) {
@@ -729,7 +840,8 @@ function results() {
   const w = words(UI.q), ok = s => w.every(x => s.includes(x)); let h = '';
   const mine = S.objs.filter(o => pass(o) && ok(hay(o))).sort((a, b) => b.t - a.t);
   const li = (a, v, i, t, s) => `<button class="li" data-a="${a}" data-v="${esc(v)}">${i}<span><b>${esc(t)}</b><span class="m s">${esc(s)}</span></span></button>`, gi = n => `<span class="ico" style="background:var(--card);color:var(--ink)">${ic(n, 22)}</span>`;
-  if (mine.length) h += (w.length ? '<h3>Мои объекты</h3>' : '') + mine.slice(0, 200).map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }), o.title || typeOf(o).name, [typeOf(o).name, orgOf(o) && orgOf(o).title, o.date && day(o.date), o.addr].filter(Boolean).join(' · '))).join('') + (mine.length > 200 ? `<p class="m s">Показаны первые 200 из ${mine.length}. Уточните поиск.</p>` : '');
+  if (mine.length) h += (w.length ? '<h3>Мои объекты</h3>' : '') + mine.slice(0, 200).map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }), o.title || typeOf(o).name, [typeOf(o).name, orgOf(o) && orgOf(o).title, o.date && day(o.date) + (o.time ? ' ' + o.time : ''), o.addr].filter(Boolean).join(' · '))).join('') + (mine.length > 200 ? `<p class="m s">Показаны первые 200 из ${mine.length}. Уточните поиск.</p>` : '');
+  if (w.length && UI.q.trim().length > 2) { const Q = UI.q.trim().toLowerCase(), cs = CATS.filter(c => c.n.toLowerCase().includes(Q) || c.r.test(Q) || (c.q && c.q.test(Q))); if (cs.length) h = '<h3>Категории</h3>' + cs.slice(0, 3).map(c => li('cat', c.id, `<span class="ico" style="background:${c.c}">${ic(c.i, 22)}</span>`, c.n, 'На карте: ' + catList(c.id).length)).join('') + h; }
   if (w.length && UI.q.trim().length > 1) {
     const Q = UI.q.trim().toLowerCase(), sc = n => { const l = n.toLowerCase(); return l === Q ? 0 : l.startsWith(Q) ? 1 + l.length / 1e3 : 2 + l.length / 1e3; }, rank = (l, f, n) => l.map(e => [e, sc(f(e[0]))]).sort((a, b) => a[1] - b[1]).slice(0, n).map(e => e[0]);
     let st = S.map.streets.map((s, i) => [s, i]).filter(([s]) => ok(s.q)), bs = [], ps = [];
@@ -740,6 +852,17 @@ function results() {
   if (!h) h = w.length || filtering() ? '<p class="m">Ничего не нашлось. Проверьте написание или сбросьте фильтр.</p>' : `<p class="m">Здесь появятся ваши организации, камеры и заметки. Нажмите «Добавить» или удерживайте палец на нужном месте карты.</p><button class="btn p" data-a="add">${ic('plus')}Добавить объект</button>`;
   $('#res').innerHTML = h;
 }
+/* Поиск по критериям: категория, открыто сейчас, есть телефон, ближе ко мне */
+const catList = id => [...S.objs.filter(o => o.type === 'org' && o.cg === id).map(o => ({ o, n: o.title || 'Без названия', k: o.cat, a: o.addr, f: o.fl, ph: o.phone, hr: o.hours, x: o.xy[0], y: o.xy[1] })), ...S.map.p.map((p, i) => ({ p, i, n: p.n, k: p.k, a: p.a, f: p.fl, ph: p.ph, hr: p.hr, x: p.x, y: p.y })).filter(e => !e.p.s && !e.p.own && e.p.g === id)];
+function showCat(id) {
+  const c = CAT[id]; if (!c) return; if (S.cat !== id) S.cf = {}; UI.list = false; UI.sel = null; highlight(null); S.cat = id; const all = catList(id), f = S.cf; let l = all.filter(e => (!f.open || (openNow(e.hr) || {}).on) && (!f.phone || e.ph)); const me = f.near && UI.me; for (const e of l) e.d = me ? Math.hypot(e.x - me[0], e.y - me[1]) : 0;
+  l.sort((a, b) => me ? a.d - b.d : a.n.localeCompare(b.n, 'ru', { numeric: true })); const chip = (k, t) => `<button class="chip${f[k] ? ' on' : ''}" data-a="cf" data-v="${k}" aria-pressed="${!!f[k]}">${t}</button>`, noH = all.filter(e => !e.hr).length;
+  open(c.n, `<div class="chips">${chip('open', 'Открыто сейчас')}${chip('phone', 'Есть телефон')}${chip('near', 'Ближе ко мне')}</div>${f.near && !me ? '<p class="m s">Определяю, где вы…</p>' : ''}<p class="m s">${l.length === all.length ? 'Найдено: ' + all.length : `Подходит ${l.length} из ${all.length}`}${f.open && noH ? `. Ещё у ${noH} часы работы неизвестны` : ''}</p>${l.slice(0, 300).map(e => `<button class="li" data-a="ci" data-v="${e.o ? 'o' + esc(e.o.id) : 'p' + e.i}"><span class="ico" style="background:${c.c}">${ic(c.i, 22)}</span><span><b>${esc(e.n)}</b><span class="m s">${esc([me && meters(e.d), e.k !== e.n && e.k, e.f != null && 'этаж ' + e.f, e.a].filter(Boolean).join(' · '))}</span>${e.hr && openLabel(e.hr) ? `<span class="s ${openNow(e.hr).on ? 'ok' : 'm'}">${esc(openLabel(e.hr))}</span>` : ''}</span></button>`).join('') || '<p class="m">По этим условиям ничего нет. Уберите один из фильтров.</p>'}`, '', {
+    ci: v => { if (v[0] === 'o') showObj(byId(v.slice(1)), true); else showPoi(S.map.p[+v.slice(1)], true); },
+    cf: k => { f[k] = !f[k]; if (k === 'near' && f.near && !UI.me && !UI.watch) ACT.me(); showCat(id); }
+  }, 'half');
+  UI.inCat = true; if (f.near && !UI.me) UI.onMe = () => { UI.onMe = null; if (UI.inCat && S.cat === id) showCat(id); }; refresh();
+}
 const POI = { m: 'Станция', a: 'Место', s: 'Магазин', t: 'Достопримечательность', o: 'Организация', g: 'Парк или площадь', w: 'Водоём' };
 
 /* Карточки */
@@ -748,29 +871,36 @@ const siteLink = v => `<a href="${esc(/^https?:\/\//i.test(v) ? v : 'https://' +
 const hoursHtml = v => { const l = openLabel(v), n = openNow(v); return (l ? `<b class="${n.on ? 'ok' : 'm'}">${l}</b><br>` : '') + esc(hoursText(v)); };
 const callRow = c => { const p = splitTel(c.p)[0] || c.p; return `<div class="li call"><span><b>${esc(c.n || c.r)}</b><span class="m s">${esc([c.n && c.r, c.org].filter(Boolean).join(' · '))}</span></span>${p ? `<a class="btn p" href="tel:${esc(p.replace(/[^\d+*#]/g, ''))}" aria-label="Позвонить: ${esc(c.n || c.r)}">${ic('phone', 20)}${esc(p)}</a>` : '<span class="m s">нет номера</span>'}</div>`; };
 const findLink = (n, a) => `<a class="btn w" style="margin:6px 0 10px;width:100%" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent([n, a, 'Ереван телефон часы работы'].filter(Boolean).join(' '))}">${ic('search', 20)}Найти в интернете</a>`;
+const floorPick = (b, cur) => { const n = Math.min(40, Math.max(floorsOf(b) + (b.e && !S.floors[b.id] ? 3 : 0), cur || 0)); return `<span class="lab">${cur == null ? 'Этаж не указан. Выберите:' : 'Этаж'}</span><div class="chips fl">${[-1, ...Array.from({ length: n }, (_, i) => i + 1)].map(i => `<button class="chip${i === cur ? ' on' : ''}" data-a="fl" data-v="${i}" aria-pressed="${i === cur}" aria-label="Этаж ${i}">${i}</button>`).join('')}</div>`; };
+const showChip = () => { const c = body.querySelector('.fl .on'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 120; };
+const look = e => e && e.face ? { b: Math.atan2(-e.face.nx, -e.face.ny), p: Math.max(C.p, 1) } : {};                                  // повернуть карту к нужному фасаду
 async function showObj(o, go) {
-  UI.list = false; const t = typeOf(o); UI.sel = o.id; highlight(null);
+  UI.list = false; const t = typeOf(o); UI.sel = o.id; highlight(o.type === 'org' || o.type === 'meet' ? o.b : null, o.fl);
   const rows = []; const r = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
-  r('Вид', esc(o.cat)); r('Адрес', esc(o.addr)); r('Этаж', esc(o.floor)); r('Телефон', o.phone && telLinks(o.phone)); r('Часы', o.hours && hoursHtml(o.hours)); r('Сайт', o.site && siteLink(o.site)); r('Почта', o.email && `<a href="mailto:${esc(o.email)}">${esc(o.email)}</a>`); r('Дата', o.date && day(o.date) + (o.time ? ', ' + esc(o.time) : '')); r('Доступ', esc(o.access)); r('Мест', esc(o.places));
+  r('Вид', esc(o.cat)); r('Адрес', esc(o.addr)); if (!o.b || o.type !== 'org') r('Этаж', esc(o.floor)); r('Телефон', o.phone && telLinks(o.phone)); r('Часы', o.hours && hoursHtml(o.hours)); r('Сайт', o.site && siteLink(o.site)); r('Почта', o.email && `<a href="mailto:${esc(o.email)}">${esc(o.email)}</a>`); r('Дата', o.date && (o.type === 'meet' ? wday(o.date) + ', ' : '') + day(o.date) + (o.time ? ', ' + esc(o.time) + (o.type === 'meet' ? '–' + hhmm(endOf(o)) : '') : '')); if (o.type === 'meet') { r('Статус', MST[o.st || 'plan']); const g = orgOf(o); r('Организация', g && `<button class="lnk" data-a="obj" data-v="${esc(g.id)}">${esc(g.title || 'Без названия')}</button>`); } r('Доступ', esc(o.access)); r('Мест', esc(o.places));
   const g = o.type === 'camera' && orgOf(o);
   if (o.type === 'camera') { r('Состояние', esc(o.status)); r('Обзор', `направление ${o.dir || 0}°, угол ${o.fov}°, до ${o.range} м`); if (S.set.vis !== false) { const v = camVis(o), nb = v.by.filter(b => b.a || b.n).map(b => b.n || b.a); r('Видно', `<b>${Math.round(v.share * 100)}%</b> сектора, ${Math.round(v.area).toLocaleString('ru')} м² земли${v.share < .995 && nb.length ? `<br><span class="m s">Закрывают: ${esc([...new Set(nb)].slice(0, 3).join('; '))}</span>` : ''}${v.inside ? '<br><span class="m s">Камера стоит в глубине здания, его стены не учтены. Передвиньте её к фасаду.</span>' : ''}`); }
     r('Высота', o.height && o.height + ' м'); r('Архив', o.keep && days(o.keep)); r('Владелец', esc(o.owner)); r('Организация', g && `<button class="lnk" data-a="obj" data-v="${esc(g.id)}">${esc(g.title || 'Без названия')}</button>`); }
   if (t.geom === 'poly') r('Площадь', Math.round(Math.abs(area(o.pts))).toLocaleString('ru') + ' м²'); if (t.geom === 'line') r('Длина', meters(lenOf(o.pts)));
   r('Метки', (o.tags || []).map(x => '#' + esc(x)).join(' ')); if (o.p) r('Координаты', o.p.map(v => v.toFixed(6)).join(', '));
   let who = ''; if (o.type === 'camera') { const l = callList(o); who = '<h3 style="margin-top:4px">Кому звонить по этой камере</h3>' + (l.length ? l.map(callRow).join('') : '<p class="m s">Пока никого. Свяжите камеру с организацией или добавьте человека.</p>') + `<div class="row" style="margin:10px 0 14px"><button class="btn w" data-a="edit">${g ? 'Сменить организацию' : 'Связать с организацией'}</button><button class="btn w" data-a="con">${ic('plus', 20)}Человек</button></div>`; who += `<h3>Запросы записей</h3>${(o.reqs || []).slice().sort((a, b) => !!DONE[a.s] - !!DONE[b.s] || b.t - a.t).map(q => reqRow({ o, q })).join('')}<button class="btn p" style="width:100%;margin:10px 0 14px" data-a="nreq">Запросить запись</button>`; }
-  const cams = o.p && o.type !== 'camera' && o.type !== 'org' ? S.objs.filter(c => c.type === 'camera') : []; if (cams.length) { const l = cams.filter(c => sees(c, ...o.xy)); who = '<h3>Камеры, которые видят это место</h3>' + (l.map(c => `<button class="li" data-a="ask" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">Запросить запись</span></span>${ic('right', 20)}</button>`).join('') || '<p class="m s">Ни одна из добавленных камер сюда не смотрит.</p>'); }
-  if (o.type === 'org') { const cs = camsOf(o); who = '<h3>Руководитель и контакты</h3>' + (o.contacts || []).map(callRow).join('') + `<button class="btn" style="margin:10px 0 4px" data-a="con">${ic('plus', 20)}${(o.contacts || []).length ? 'Ещё контакт' : 'Добавить руководителя'}</button><h3>Камеры организации</h3>${cs.map(c => `<button class="li" data-a="obj" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">${esc([c.status, c.addr].filter(Boolean).join(' · '))}</span></span></button>`).join('')}<button class="btn" style="margin:10px 0 14px" data-a="cam">${ic('plus', 20)}Камера</button>`; }
-  open(o.title || t.name, `<p class="m" style="display:flex;align-items:center;gap:8px"><i class="dot" style="background:${colorOf(o)}"></i>${esc(t.name)}</p>${o.type === 'camera' ? who : ''}${o.desc ? `<p class="txt">${esc(o.desc)}</p>` : ''}<dl>${rows.join('')}</dl>${o.type === 'org' ? (o.phone && o.hours ? '' : findLink(o.title, o.addr)) + who : o.type === 'camera' ? '' : who}<div class="ph" id="ph"></div>`,
+  const cams = o.p && !/^(camera|org|meet)$/.test(o.type) ? S.objs.filter(c => c.type === 'camera') : []; if (cams.length) { const l = cams.filter(c => sees(c, ...o.xy)); who = '<h3>Камеры, которые видят это место</h3>' + (l.map(c => `<button class="li" data-a="ask" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">Запросить запись</span></span>${ic('right', 20)}</button>`).join('') || '<p class="m s">Ни одна из добавленных камер сюда не смотрит.</p>'); }
+  if (o.type === 'org') { const cs = camsOf(o); who = '<h3>Руководитель и контакты</h3>' + (o.contacts || []).map(callRow).join('') + `<button class="btn" style="margin:10px 0 4px" data-a="con">${ic('plus', 20)}${(o.contacts || []).length ? 'Ещё контакт' : 'Добавить руководителя'}</button><h3>Камеры организации</h3>${cs.map(c => `<button class="li" data-a="obj" data-v="${esc(c.id)}">${dotIcon(typeOf(c))}<span><b>${esc(c.title || 'Камера')}</b><span class="m s">${esc([c.status, c.addr].filter(Boolean).join(' · '))}</span></span></button>`).join('')}<button class="btn" style="margin:10px 0 14px" data-a="cam">${ic('plus', 20)}Камера</button><h3>Встречи</h3>${meetsOf(o).sort(byTime).map(m => meetRow(m, true)).join('')}<button class="btn" style="margin:10px 0 14px" data-a="meet">${ic('plus', 20)}Назначить встречу</button>`; }
+  if (o.type === 'meet') { const l = callList(o), added = o.cal && o.cal === calKey(o); who = '<h3>С кем</h3>' + (l.length ? l.map(callRow).join('') : '<p class="m s">Люди не указаны.</p>') + `<button class="btn" style="margin:10px 0 14px" data-a="con">${ic('plus', 20)}Человек</button><h3>Напоминание</h3><p class="${o.cal && !added ? 'bad' : 'm s'}">${added ? 'Передано в календарь iPhone. Проверьте, что запись там появилась.' : o.cal ? 'Встреча изменилась после добавления в календарь. Удалите там старую запись и добавьте новую.' : 'Чтобы iPhone напомнил о встрече, добавьте её в календарь.'}</p>${o.time ? `<button class="btn${added ? '' : ' p'}" style="width:100%;margin-bottom:14px" data-a="mcal">${ic('cal', 20)}${added ? 'Добавить ещё раз' : 'В календарь'}</button>` : '<p class="m s">Сначала укажите время.</p>'}<h3>Итог</h3><div class="chips">${Object.entries(MST).map(([k, n]) => `<button class="chip${k === (o.st || 'plan') ? ' on' : ''}" data-a="mst" data-v="${k}">${n}</button>`).join('')}</div>`; }
+  open(o.title || t.name, `<p class="m" style="display:flex;align-items:center;gap:8px"><i class="dot" style="background:${colorOf(o)}"></i>${esc(t.name)}</p>${o.type === 'camera' ? who : ''}${o.desc ? `<p class="txt">${esc(o.desc)}</p>` : ''}<dl>${rows.join('')}</dl>${o.type === 'org' && o.b ? floorPick(o.b, o.fl) : ''}${o.type === 'org' ? (o.phone && o.hours ? '' : findLink(o.title, o.addr)) + who : o.type === 'camera' ? '' : who}<div class="ph" id="ph"></div>`,
     `<button class="btn w" data-a="edit">Изменить</button><button class="btn" data-a="move" aria-label="Переместить">${ic('pin')}</button><button class="btn d" data-a="del" aria-label="Удалить">${ic('trash')}</button>`, {
     edit: () => form({ ...o, contacts: (o.contacts || []).map(c => ({ ...c })) }), move: () => { close(true); startDraw(t, o); }, con: () => contactForm(o), nreq: () => reqForm(o), ask: v => reqForm(byId(v), null, { date: o.date || iso(new Date()), a: o.time || '', x: o.title || '' }),
+    fl: async v => { const b = o.b; if (o.fl === +v) delete o.floor; else o.floor = v; if (await commit(o)) { if (b) reseat(b); showObj(o); showChip(); } }, meet: () => { close(true); create(typeById('meet'), { x: o.xy[0], y: o.xy[1], z: 0 }, { org: o.id, title: '' }); },
+    mcal: () => meetCal([o]), mst: async v => { o.st = v; if (await commit(o)) showObj(o); },
     cam: () => { close(true); create(BASE[1], { x: o.xy[0], y: o.xy[1], z: 4 }, { org: o.id, title: 'Камера: ' + (o.title || 'организация') }); },
     del: async () => {
       const cs = o.type === 'org' ? camsOf(o) : []; if (!await ask('Удалить объект?', `«${o.title || t.name}» и его фото удалятся с телефона.${(o.reqs || []).length ? ` Удалится и журнал запросов по этой камере (${o.reqs.length}).` : ''}${cs.length ? ` Камеры (${cs.length}) останутся, но без связи с организацией.` : ''}`, 'Удалить')) return;
-      for (const c of cs) { delete c.org; delete c.con; await DB.run('objs', 'readwrite', s => s.put(plain(c))); } for (const p of await photosOf(o.id)) await DB.run('photos', 'readwrite', s => s.delete(p.id)); await DB.run('objs', 'readwrite', s => s.delete(o.id)); S.objs = S.objs.filter(q => q !== o); linkOsm(); close(); refresh(); toast('Удалено');
+      for (const c of o.type === 'org' ? [...cs, ...meetsOf(o)] : []) { delete c.org; delete c.con; await putObj(c); place(c); } for (const p of await photosOf(o.id)) await DB.run('photos', 'readwrite', s => s.delete(p.id)); await DB.run('objs', 'readwrite', s => s.delete(o.id)); S.objs = S.objs.filter(q => q !== o); linkOsm(); if (o.b) reseat(o.b); close(); refresh(); toast('Удалено');
     },
     pic: v => viewPhoto(v)
   }, 'half');
-  buildShapes(); if (go) { const L = o.pts ? Math.max(...o.pts.map((v, i) => Math.abs(v - o.xy[i % 2]))) : 0; fly({ x: o.xy[0], y: o.xy[1], z: o.z, d: o.pts ? clamp(L * 6, 300, 4000) : clamp(Math.min(C.d, 480), (o.z || 0) * 3.5, 1200) }, 800, .28); }
+  buildShapes(); if (go) { const L = o.pts ? Math.max(...o.pts.map((v, i) => Math.abs(v - o.xy[i % 2]))) : 0; fly({ x: o.at[0], y: o.at[1], z: o.z, d: o.pts ? clamp(L * 6, 300, 4000) : clamp(Math.min(C.d, o.face ? 240 : 480), o.b ? heightOf(o.b) * 3 : (o.z || 0) * 3.5, 1200), ...look(o) }, 800, .28); }
+  showChip();
   if (o.ph) { const ps = await photosOf(o.id); if (UI.sel === o.id && $('#ph')) $('#ph').innerHTML = ps.map(p => { const u = purl(p.b); return `<button data-a="pic" data-v="${u}" aria-label="Открыть фото"><img src="${u}" alt=""></button>`; }).join(''); }
 }
 /* Журнал запросов записей. Запрос хранится внутри камеры: o.reqs = [{ id, date, a, b, until, s, log:[{ t, s, w, x }] }] */
@@ -788,7 +918,7 @@ function showJournal(f = 'open') {
   UI.list = false; UI.sel = null; highlight(null); buildShapes(); const all = allReqs(), g = { open: all.filter(e => !DONE[e.q.s]), hot: all.filter(e => isUrgent(e.q)), done: all.filter(e => DONE[e.q.s]) }, l = g[f].sort((a, b) => f === 'done' ? b.q.t - a.q.t : (a.q.until || '9').localeCompare(b.q.until || '9'));
   open('Журнал запросов', segList('j') + `<div class="chips">${[['open', 'Открытые'], ['hot', 'Срочные'], ['done', 'Закрытые']].map(([k, n]) => `<button class="chip${k === f ? ' on' : ''}" data-a="jf" data-v="${k}">${n} ${g[k].length}</button>`).join('')}</div>${l.map(e => reqRow(e, true)).join('') || `<p class="m">${all.length ? 'Здесь пусто.' : 'Здесь появятся запросы записей. Откройте камеру и нажмите «Запросить запись».'}</p>`}`, '', { jf: v => showJournal(v) }, 'tall');
 }
-const segList = k => `<div class="seg"><button data-a="list" class="${k === 'l' ? 'on' : ''}">Объекты</button><button data-a="journal" class="${k === 'j' ? 'on' : ''}">Журнал${(n => n ? ' · ' + n : '')(allReqs().filter(e => !DONE[e.q.s]).length)}</button></div>`;
+const segList = k => `<div class="seg"><button data-a="list" class="${k === 'l' ? 'on' : ''}">Объекты</button><button data-a="journal" class="${k === 'j' ? 'on' : ''}">Журнал${(n => n ? ' · ' + n : '')(allReqs().filter(e => !DONE[e.q.s]).length)}</button><button data-a="day" class="${k === 'd' ? 'on' : ''}">Встречи</button></div>`;
 function reqForm(o, q, pre) {
   const n = q || { date: iso(new Date()), a: '', b: '', ...pre }, au = d => o.keep && d ? addDays(d, o.keep) : ''; UI.rq = true; UI.dirtyForm = false; let own = !!(q && q.until && q.until !== au(q.date));
   open(q ? 'Изменить запрос' : 'Запросить запись', `<p class="m">${esc(o.title || 'Камера')}</p><label class="f"><span>Дата события</span><input id="rd" type="date" value="${esc(n.date)}"></label><div class="two"><label class="f"><span>С</span><input id="ra" type="time" value="${esc(n.a)}"></label><label class="f"><span>До</span><input id="rb" type="time" value="${esc(n.b)}"></label></div>
@@ -813,15 +943,67 @@ function showReq(o, q) {
   }, 'half');
   UI.rq = true; UI.dirtyForm = false; UI.onInput = e => { if (e.target.id === 'lx') UI.dirtyForm = !!e.target.value.trim(); };
 }
-async function toCalendar(o, q) {                                    // напоминание накануне удаления, в 10:00
-  const now = new Date(), t = iso(now); let d = addDays(q.until, -1), h = 10; if (d <= t) { d = t; h = Math.max(10, now.getHours() + 1); if (h > 23) h = 23; } const T = v => String(v).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1'), D = d.replace(/-/g, ''), P = n => String(n).padStart(2, '0');
-  const fold = l => { const o = []; let c = '', n = 0; for (const ch of l) { const k = new TextEncoder().encode(ch).length; if (n + k > 73) { o.push(c); c = ' '; n = 1; } c += ch; n += k; } o.push(c); return o.join('\r\n'); };
+const ictx = v => String(v).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'), utc = d => d.toISOString().replace(/[-:]|\.\d+/g, '');
+const evn = (d, t) => new Date(`${d}T${t}:00+04:00`);                 // время Еревана
+function icsFile(evs) {
+  const fold = l => { const o = []; let c = '', n = 0; for (const ch of l) { const k = te.encode(ch).length; if (n + k > 73) { o.push(c); c = ' '; n = 1; } c += ch; n += k; } o.push(c); return o.join('\r\n'); };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kentron 3D//RU', 'METHOD:PUBLISH', ...evs.flatMap(e => ['BEGIN:VEVENT', 'UID:' + e.id + '@kentron3d', 'DTSTAMP:' + utc(new Date()), 'DTSTART:' + utc(e.from), 'DTEND:' + utc(e.to), 'SUMMARY:' + ictx(e.title), 'LOCATION:' + ictx(e.loc || ''), 'DESCRIPTION:' + ictx(e.text || ''), ...(e.rem >= 0 ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `TRIGGER:${e.rem ? '-PT' + e.rem + 'M' : 'PT0S'}`, 'DESCRIPTION:' + ictx(e.title), 'END:VALARM'] : []), 'END:VEVENT']), 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
+}
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), isApp = () => navigator.standalone || matchMedia('(display-mode:standalone)').matches;
+/* Приложение со значка не умеет само открыть календарь, поэтому событие передаём странице cal.html в Safari. Данные идут после «#» и на сервер не отправляются. */
+function toCal(ics, name, done) {
+  const file = () => giveFile(new File([ics], name, { type: 'text/calendar' })); if (!isIOS()) { done && done(); return file(); }
+  const u8 = te.encode(ics); let bin = ''; for (const c of u8) bin += String.fromCharCode(c); const url = new URL('cal.html', location.href).href.split('#')[0] + '#' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const d = $('#dlg'); d.innerHTML = `<div role="dialog"><h2>В календарь iPhone</h2><p class="m">Откроется Safari. Нажмите там «Добавить в Календарь», затем «Добавить». Если Safari не открылся, отправьте событие файлом.</p><p class="m s">Запись в календаре не шифруется и видна без PIN-кода.</p><div style="display:grid;gap:10px"><a class="btn p" data-r="1" ${isApp() ? '' : 'target="_blank" '}href="${esc(isApp() ? url.replace(/^https:/, 'x-safari-https:') : url)}">Открыть Safari</a><button class="btn" data-r="2">Отправить файлом</button><button class="btn" data-r="0">Отмена</button></div></div>`; d.hidden = false;
+  d.onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; if (b.dataset.r !== '0' && done) done(); if (b.dataset.r === '2') file(); setTimeout(() => { d.hidden = true; }, b.dataset.r === '1' ? 400 : 0); };
+}
+function toCalendar(o, q) {                                          // напоминание накануне удаления записи, в 10:00
+  const now = new Date(), t = iso(now); let d = addDays(q.until, -1), h = 10; if (d <= t) { d = t; h = Math.min(23, Math.max(10, now.getHours() + 1)); } const from = evn(d, String(h).padStart(2, '0') + ':00');
   const cl = callList(o).filter(c => c.p).map(c => [c.n, c.r, c.p].filter(Boolean).join(', ')).join('\n');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kentron 3D//RU', 'BEGIN:VEVENT', 'UID:' + q.id + '@kentron3d', 'DTSTAMP:' + now.toISOString().replace(/[-:]|\.\d+/g, ''), `DTSTART:${D}T${P(h)}0000`, `DTEND:${D}T${P(h)}3000`, 'SUMMARY:' + T('Забрать запись: ' + (o.title || 'камера')), 'LOCATION:' + T(o.addr || ''), 'DESCRIPTION:' + T(`Запись за ${whenReq(q)}. Хранится до ${day(q.until)}.${cl ? '\nЗвонить: ' + cl : ''}`), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:PT0S', 'DESCRIPTION:' + T('Забрать запись с камеры'), 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
-  await giveFile(new File([ics], 'zapros-zapisi.ics', { type: 'text/calendar' }));
+  toCal(icsFile([{ id: q.id, from, to: new Date(+from + 18e5), title: 'Забрать запись: ' + (o.title || 'камера'), loc: o.addr, text: `Запись за ${whenReq(q)}. Хранится до ${day(q.until)}.${cl ? '\nЗвонить: ' + cl : ''}`, rem: 0 }]), 'zapros-zapisi.ics');
+}
+/* Встречи: { date, time, dur, rem, st, org, contacts, cal } */
+const MST = { plan: 'Запланирована', done: 'Состоялась', cancel: 'Отменена' }, REM = [[-1, 'Не напоминать'], [0, 'В момент встречи'], [10, 'За 10 минут'], [30, 'За 30 минут'], [60, 'За час'], [120, 'За 2 часа'], [1440, 'За день']];
+const mins = t => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); }, endOf = o => mins(o.time) + (o.dur || 60), wday = d => ['Вс', ...DR_.slice(0, 6)][new Date(d + 'T00:00:00Z').getUTCDay()], byTime = (a, b) => ((a.date || '') + (a.time || '99')).localeCompare((b.date || '') + (b.time || '99'));
+const calKey = o => [o.date, o.time, o.dur, o.rem, o.title, o.addr].join('|'), meetName = o => o.title || (orgOf(o) ? 'Встреча: ' + orgOf(o).title : 'Встреча');
+const meetRow = (o, d) => { const g = orgOf(o); return `<button class="li" data-a="obj" data-v="${esc(o.id)}"><span class="tm">${esc(o.time || '—')}</span><span><b${o.st === 'cancel' ? ' style="text-decoration:line-through"' : ''}>${esc(meetName(o))}</b><span class="m s">${esc([d && o.date && day(o.date), g && o.title && g.title, o.addr, o.st && o.st !== 'plan' && MST[o.st]].filter(Boolean).join(' · '))}</span></span>${ic('right', 20)}</button>`; };
+function meetCal(l) {
+  const ev = l.map(o => { const from = evn(o.date, o.time), g = orgOf(o), cl = callList(o).map(c => [c.n, c.r, c.p].filter(Boolean).join(', ')).join('\n'); return { id: o.id, from, to: new Date(+from + (o.dur || 60) * 6e4), title: meetName(o), loc: [g && g.title, o.addr, o.fl != null && 'этаж ' + o.fl].filter(Boolean).join(', '), text: [o.desc, cl].filter(Boolean).join('\n'), rem: o.rem ?? 30 }; });
+  toCal(icsFile(ev), l.length > 1 ? 'vstrechi.ics' : 'vstrecha.ics', async () => { for (const o of l) { o.cal = calKey(o); await commit(o); } if (UI.sel === l[0].id && l.length === 1) showObj(l[0]); });
+}
+/* Пешеходный путь по улицам карты */
+let WG = null;
+function walkGraph() {
+  if (WG && WG.m === S.map) return WG; const id = new Map(), P = [], A = [], sg = [], N = (x, y) => { const k = x + ',' + y; let i = id.get(k); if (i === undefined) { id.set(k, i = P.length); P.push([x, y]); A.push([]); } return i; };
+  for (const r of S.map.r) if (r.c < 6) for (let i = 2; i < r.p.length; i += 2) { const a = N(r.p[i - 2], r.p[i - 1]), b = N(r.p[i], r.p[i + 1]), d = Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]); if (a === b) continue; A[a].push(b, d); A[b].push(a, d); sg.push(a, b); }
+  return WG = { m: S.map, P, A, sg };
+}
+function walk(a, b) {
+  a = a.slice(0, 2); b = b.slice(0, 2);
+  const { P, A, sg } = walkGraph(), dir = Math.hypot(a[0] - b[0], a[1] - b[1]), plan = { d: dir * 1.3, pts: [...a, ...b], rough: true }; if (dir < 15) return { d: dir, pts: [...a, ...b] };
+  const snap = p => { let e = null; for (let i = 0; i < sg.length; i += 2) { const u = P[sg[i]], v = P[sg[i + 1]], dx = v[0] - u[0], dy = v[1] - u[1], L = dx * dx + dy * dy, k = clamp(((p[0] - u[0]) * dx + (p[1] - u[1]) * dy) / L, 0, 1), x = u[0] + dx * k, y = u[1] + dy * k, d = Math.hypot(p[0] - x, p[1] - y); if (!e || d < e.d) e = { d, x, y, i: sg[i], j: sg[i + 1] }; } return e; };
+  const s = snap(a), t = snap(b); if (!s || !t || s.d > 200 || t.d > 200) return plan; const end = (e, i) => Math.hypot(P[i][0] - e.x, P[i][1] - e.y);
+  if ((s.i === t.i && s.j === t.j)) { const m = Math.hypot(s.x - t.x, s.y - t.y); return { d: s.d + m + t.d, pts: [...a, s.x, s.y, t.x, t.y, ...b] }; }
+  const D = new Float64Array(P.length).fill(Infinity), from = new Int32Array(P.length).fill(-1), H = [], push = (d, i) => { let k = H.length; H.push([d, i]); while (k) { const q = (k - 1) >> 1; if (H[q][0] <= H[k][0]) break; [H[q], H[k]] = [H[k], H[q]]; k = q; } }, pop = () => { const r = H[0], l = H.pop(); if (H.length) { H[0] = l; let k = 0; for (;;) { let c = 2 * k + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[k][0] <= H[c][0]) break; [H[c], H[k]] = [H[k], H[c]]; k = c; } } return r; };
+  for (const i of [s.i, s.j]) { const d = end(s, i); if (d < D[i]) { D[i] = d; push(d, i); } } let best = Infinity, bi = -1;
+  while (H.length) { const [d, i] = pop(); if (d > D[i]) continue; if (d >= best) break; if (i === t.i || i === t.j) { const e = d + end(t, i); if (e < best) { best = e; bi = i; } } const l = A[i]; for (let k = 0; k < l.length; k += 2) { const n = d + l[k + 1]; if (n < D[l[k]]) { D[l[k]] = n; from[l[k]] = i; push(n, l[k]); } } }
+  if (bi < 0) return plan; const r = []; for (let i = bi; i >= 0; i = from[i]) r.push(P[i]); return { d: s.d + best + t.d, pts: [...a, s.x, s.y, ...r.reverse().flat(), t.x, t.y, ...b] };
+}
+/* Список встреч на день */
+function showDay(d) {
+  UI.day = d; UI.list = false; UI.sel = null; highlight(null); const all = S.objs.filter(o => o.type === 'meet' && o.date === d).sort(byTime), live = all.filter(o => o.st !== 'cancel'), t = iso(new Date()), legs = new Map();
+  for (let i = 1; i < live.length; i++) { const a = live[i - 1], b = live[i], w = walk(a.at, b.at), m = Math.max(1, Math.round(w.d / 75)), gap = a.time && b.time ? mins(b.time) - endOf(a) : null; legs.set(b, { w, m, gap }); }
+  const leg = o => { const l = legs.get(o); if (!l) return ''; const bad = l.gap != null && l.gap < l.m; return `<p class="leg s ${bad ? 'bad' : 'm'}">${l.w.d < 20 ? 'В том же месте' : `Пешком ${l.w.rough ? 'примерно ' : ''}${meters(l.w.d)}, ${l.m} мин`}${l.gap == null ? '' : l.gap < 0 ? '. Встречи пересекаются по времени' : bad ? `. Между встречами только ${l.gap} мин` : ''}</p>`; };
+  const next = S.objs.filter(o => o.type === 'meet' && o.date > d && o.st !== 'cancel').sort(byTime)[0], timed = live.filter(o => o.time && o.st !== 'done');
+  open('Встречи', segList('d') + `<div class="dayn"><button class="btn" data-a="dd" data-v="-1" aria-label="Предыдущий день">${ic('back', 20)}</button><label class="btn w">${d === t ? 'Сегодня' : d === addDays(t, 1) ? 'Завтра' : wday(d)}, ${day(d)}<input type="date" id="dv" value="${d}" aria-label="Выбрать день"></label><button class="btn" data-a="dd" data-v="1" aria-label="Следующий день">${ic('right', 20)}</button></div>${all.map(o => leg(o) + meetRow(o)).join('') || `<p class="m">На этот день встреч нет.</p>${next ? `<button class="btn" data-a="day" data-v="${next.date}">Ближайшая: ${day(next.date)}</button>` : ''}`}`,
+    `<button class="btn p w" data-a="nm">${ic('plus', 20)}Встреча</button>${live.length > 1 ? `<button class="btn" data-a="rt" aria-label="Показать маршрут">${ic('route', 20)}Маршрут</button>` : ''}${timed.length ? `<button class="btn" data-a="mc" aria-label="Все встречи дня в календарь">${ic('cal', 20)}</button>` : ''}`, {
+    dd: v => showDay(addDays(d, +v)), nm: () => { close(true); startDraw(typeById('meet')); }, mc: () => meetCal(timed),
+    rt: () => { UI.route = { d, pts: live.slice(1).flatMap(o => legs.get(o).w.pts), stops: live.map(o => [...o.at, !!o.face]) }; if (UI.route.pts.length < 4) UI.route.pts = [...live[0].xy, ...live[0].xy]; close(); refresh(); const p = UI.route.pts; let a = 1e9, b = 1e9, c = -1e9, e = -1e9; for (let i = 0; i < p.length; i += 2) { const [u, v] = toArea(p[i], p[i + 1]); a = Math.min(a, u); c = Math.max(c, u); b = Math.min(b, v); e = Math.max(e, v); } const [x, y] = fromArea((a + c) / 2, (b + e) / 2); fly({ x, y, b: AREA.b, p: .55, d: clamp(Math.max((c - a) / (W / H), e - b) * 2.3, 300, 4200) }, 800); }
+  }, 'tall');
+  UI.onInput = e => { if (e.target.id === 'dv' && e.type === 'change' && e.target.value) showDay(e.target.value); };
 }
 /* Организация из OSM становится моей записью, как только к ней что-то добавляют */
-function fromPoi(p) { return { id: uid(), type: 'org', t: Date.now(), p: toLL(p.x, p.y), osm: p.id, title: p.n, addr: p.a || '', cat: p.k || '', phone: p.ph || '', hours: hoursText(p.hr), site: p.w || '', email: p.em || '', floor: p.lv || '' }; }
+function fromPoi(p) { return { id: uid(), type: 'org', t: Date.now(), p: toLL(p.x, p.y), osm: p.id, title: p.n, addr: p.a || '', cat: p.k || '', phone: p.ph || '', hours: hoursText(p.hr), site: p.w || '', email: p.em || '', floor: String(S.lv[p.id] ?? p.lv ?? '') }; }
 function linkOsm() { const m = new Map(S.objs.filter(o => o.osm).map(o => [o.osm, o])); for (const p of S.map.p) { const o = m.get(p.id); if (o) p.own = o; else if (p.own) delete p.own; } }
 const ROLES = ['Руководитель', 'Администратор', 'Ответственный за камеры', 'Охрана'];
 function contactForm(o, poi) {                                       // короткая форма: один человек
@@ -834,25 +1016,25 @@ function contactForm(o, poi) {                                       // коро
 function viewPhoto(u) { const v = $('#view'); v.innerHTML = `<img src="${esc(u)}" alt="Фото объекта"><button aria-label="Закрыть">${ic('x')}</button>`; v.hidden = false; v.onclick = () => { v.hidden = true; v.innerHTML = ''; }; }
 function showPoi(p, go) {
   if (p.own) return showObj(p.own, go); const place_ = p.s > 0;
-  UI.list = false; UI.sel = null; highlight(p.b && p.b.id ? p.b : null); buildShapes(); const rows = [], r = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
-  r('Адрес', esc(p.a)); r('Этаж', esc(p.lv)); r('Телефон', p.ph && telLinks(p.ph) + (p.net ? '<br><span class="m s">общий номер сети</span>' : '')); r('Часы', p.hr && hoursHtml(p.hr)); r('Сайт', p.w && siteLink(p.w)); r('Почта', p.em && `<a href="mailto:${esc(p.em.split(/[;,]/)[0])}">${esc(p.em.split(/[;,]/)[0])}</a>`);
-  open(p.n, `<p class="m">${esc([p.k || POI[p.c], p.bn && p.bn !== p.n && 'филиал «' + p.bn + '»'].filter(Boolean).join(' · '))}</p><dl>${rows.join('')}</dl>${place_ ? '' : (p.ph && p.hr ? '' : `<p class="m s">${p.ph ? 'Часов работы' : p.hr ? 'Телефона' : 'Телефона и часов работы'} в открытых данных нет.</p>`) + findLink(p.n, p.a) + `<h3>Руководитель и контакты</h3><button class="btn" style="margin-bottom:14px" data-a="con">${ic('plus', 20)}Добавить руководителя</button><p class="m s">Источник: OpenStreetMap${/^\d{4}-\d\d-\d\d$/.test(p.cd || '') ? ', проверено ' + day(p.cd) : ''}. Перед звонком в важном случае сверьте номер.</p>`}`,
-    place_ ? '' : `<button class="btn w" data-a="ed">Изменить данные</button><button class="btn p w" data-a="cam">${ic('plus', 20)}Камера</button>`, { con: () => contactForm(null, p), ed: () => { close(true); form(place(fromPoi(p)), true); }, cam: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(BASE[1], { x: p.x, y: p.y, z: 4 }, { org: o.id, title: 'Камера: ' + p.n }); } } }, 'half');
-  if (go) fly({ x: p.x, y: p.y, z: p.z || 0, d: Math.max(420, (p.z || 0) * 3.5) }, 800, .28);
+  UI.list = false; UI.sel = null; highlight(p.b || null, p.fl); buildShapes(); const rows = [], r = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+  r('Адрес', esc(p.a)); r('Телефон', p.ph && telLinks(p.ph) + (p.net ? '<br><span class="m s">общий номер сети</span>' : '')); r('Часы', p.hr && hoursHtml(p.hr)); r('Сайт', p.w && siteLink(p.w)); r('Почта', p.em && `<a href="mailto:${esc(p.em.split(/[;,]/)[0])}">${esc(p.em.split(/[;,]/)[0])}</a>`);
+  open(p.n, `<p class="m">${esc([p.k || POI[p.c], p.bn && p.bn !== p.n && 'филиал «' + p.bn + '»'].filter(Boolean).join(' · '))}</p><dl>${rows.join('')}</dl>${p.b && !place_ ? floorPick(p.b, p.fl) : ''}${place_ ? '' : (p.ph && p.hr ? '' : `<p class="m s">${p.ph ? 'Часов работы' : p.hr ? 'Телефона' : 'Телефона и часов работы'} в открытых данных нет.</p>`) + findLink(p.n, p.a) + `<h3>Руководитель и контакты</h3><button class="btn" style="margin-bottom:14px" data-a="con">${ic('plus', 20)}Добавить руководителя</button><h3>Встречи</h3><button class="btn" style="margin-bottom:14px" data-a="meet">${ic('plus', 20)}Назначить встречу</button><p class="m s">Источник: OpenStreetMap${/^\d{4}-\d\d-\d\d$/.test(p.cd || '') ? ', проверено ' + day(p.cd) : ''}. Перед звонком в важном случае сверьте номер.</p>`}`,
+    place_ ? '' : `<button class="btn w" data-a="ed">Изменить</button><button class="btn p w" data-a="cam">${ic('plus', 20)}Камера</button>`, { con: () => contactForm(null, p), fl: async v => { if (p.fl === +v && S.lv[p.id] != null) delete S.lv[p.id]; else S.lv[p.id] = +v; try { await setS('lv', S.lv); } catch (e) { return toast('Не удалось сохранить'); } reseat(p.b); showPoi(p); }, meet: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(typeById('meet'), { x: p.x, y: p.y, z: 0 }, { org: o.id, title: '' }); } }, ed: () => { close(true); form(place(fromPoi(p)), true); }, cam: async () => { const o = place(fromPoi(p)); if (await commit(o)) { close(true); create(BASE[1], { x: p.x, y: p.y, z: 4 }, { org: o.id, title: 'Камера: ' + p.n }); } } }, 'half');
+  if (go) fly({ x: p.px, y: p.py, z: p.z || 0, d: p.b ? clamp(heightOf(p.b) * 3, 220, 700) : 420, ...look(p) }, 800, .28); showChip();
 }
 function showBuilding(b, h, go, tab) {
-  UI.list = false; UI.sel = null; UI.build = b; highlight(b); buildShapes(); const H1 = heightOf(b), own = S.floors[b.id], fl = own || b.l || Math.max(1, Math.round((H1 - 1) / FLOOR));
+  UI.list = false; UI.sel = null; UI.build = b; highlight(b); buildShapes(); const H1 = heightOf(b), own = S.floors[b.id], fl = floorsOf(b);
   const here = S.objs.filter(o => o.p && (inPoly(b.r, ...o.xy) || b.r[0].some((v, i, r) => i % 2 === 0 && segDist(o.xy[0], o.xy[1], v, r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length]) < 6)));
   const mineOrg = here.filter(o => o.type === 'org'), other = here.filter(o => o.type !== 'org'), ps = (S.inB.get(b) || []).map((p, i) => [p, i]).filter(([p]) => !p.own || !mineOrg.includes(p.own)), n = mineOrg.length + ps.length; if (!tab) tab = n ? 'in' : 'about';
   const li = (a, v, i, t, s, ok) => `<button class="li" data-a="${a}" data-v="${esc(v)}">${i}<span><b>${esc(t)}</b><span class="m s">${esc(s)}</span>${ok ? `<span class="s ok">${esc(ok)}</span>` : ''}</span></button>`, st = v => { const o = openNow(v); return o && o.on ? openLabel(v) : ''; };
-  const inside = q => { const w = words(q || ''), f = s => w.every(x => s.includes(x)); return mineOrg.filter(o => f(hay(o))).map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: 'org' }), o.title || 'Организация', [o.cat, o.floor && 'этаж ' + o.floor, splitTel(o.phone)[0]].filter(Boolean).join(' · '), st(o.hours))).join('') + ps.filter(([p]) => f(p.q)).sort((a, c) => !!c[0].ph - !!a[0].ph || a[0].n.localeCompare(c[0].n, 'ru')).map(([p, i]) => li('poi', i, `<span class="ico" style="background:var(--card);color:var(--ink)">${ic('org', 22)}</span>`, p.n, [p.k || POI[p.c], p.lv && 'этаж ' + p.lv, splitTel(p.ph)[0]].filter(Boolean).join(' · '), st(p.hr))).join('') || '<p class="m">Ничего не нашлось.</p>'; };
+  const inside = q => { const w = words(q || ''), f = s => w.every(x => s.includes(x)); const L = [...mineOrg.filter(o => f(hay(o))).map(o => ({ f: o.fl, m: 0, n: o.title || '', h: li('obj', o.id, dotIcon({ color: colorOf(o), icon: 'org' }), o.title || 'Организация', [o.cat, splitTel(o.phone)[0]].filter(Boolean).join(' · '), st(o.hours)) })), ...ps.filter(([p]) => f(p.q)).map(([p, i]) => ({ f: p.fl, m: 1, n: p.n, h: li('poi', i, `<span class="ico" style="background:${(CAT[p.g] || CAT.office).c}">${ic((CAT[p.g] || CAT.office).i, 22)}</span>`, p.n, [p.k || POI[p.c], splitTel(p.ph)[0]].filter(Boolean).join(' · '), st(p.hr)) }))].sort((a, c) => (a.f ?? 999) - (c.f ?? 999) || a.m - c.m || a.n.localeCompare(c.n, 'ru')), known = L.some(e => e.f != null); let last; return L.map(e => { const k = e.f ?? 'x', t = known && k !== last ? `<h3>${k === 'x' ? 'Этаж не указан' : k < 0 ? 'Подвальный этаж' : k + ' этаж'}</h3>` : ''; last = k; return t + e.h; }).join('') || '<p class="m">Ничего не нашлось.</p>'; };
   const seg = `<div class="seg" role="tablist"><button data-a="tab" data-v="in" role="tab" aria-selected="${tab === 'in'}" class="${tab === 'in' ? 'on' : ''}">В здании${n ? ' · ' + n : ''}</button><button data-a="tab" data-v="about" role="tab" aria-selected="${tab !== 'in'}" class="${tab === 'in' ? '' : 'on'}">О здании</button></div>`;
   open(b.n || b.a || 'Здание', seg + (tab === 'in' ? (n ? (n > 8 ? '<input id="iq" type="search" autocomplete="off" placeholder="Найти в этом здании" aria-label="Найти в этом здании">' : '') + `<div id="ins">${inside()}</div>` : `<p class="m">В открытых данных нет организаций в этом здании.</p>${findLink('организации', b.a || b.n)}`)
     : `<p class="m">${b.n && b.a ? esc(b.a) + ' · ' : ''}${own ? `Этажей: ${own}` : b.e ? `Высота примерная, ~${Math.round(H1)} м` : b.l ? `Этажей: ${b.l}` : `Высота ${Math.round(H1)} м`}</p>
     ${other.length ? '<h3>Мои объекты здесь</h3>' + other.map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }), o.title || typeOf(o).name, orgOf(o) ? orgOf(o).title : typeOf(o).name)).join('') : ''}
     <label class="f" style="margin-top:12px"><span>Этажность: <b id="fv">${fl}</b></span><input type="range" id="fl" min="1" max="40" value="${clamp(fl, 1, 40)}"></label>`),
     `<button class="btn p w" data-a="here">${ic('plus')}Добавить сюда</button>`, { here: () => pickType(h), tab: v => showBuilding(b, h, false, v), poi: i => showPoi(S.inB.get(b)[+i]) }, tab === 'in' && n > 4 ? 'tall half' : 'half');
-  UI.onInput = e => { if (e.target.id === 'iq') { $('#ins').innerHTML = inside(e.target.value); return; } if (e.target.id !== 'fl') return; $('#fv').textContent = e.target.value; if (e.type === 'change') { S.floors[b.id] = +e.target.value; FV++; DB.set('floors', S.floors).catch(() => toast('Не удалось сохранить')); for (const k of new Set(b.hid ? S.map.b.filter(p => p.of === b.id).map(cellKey) : [cellKey(b)])) buildCell(k); highlight(b); S.objs.forEach(place); for (const p of S.inB.get(b) || []) p.z = heightOf(b); buildShapes(); } };
+  UI.onInput = e => { if (e.target.id === 'iq') { $('#ins').innerHTML = inside(e.target.value); return; } if (e.target.id !== 'fl') return; $('#fv').textContent = e.target.value; if (e.type === 'change') { S.floors[b.id] = +e.target.value; FV++; setS('floors', S.floors).catch(() => toast('Не удалось сохранить')); for (const k of new Set(b.hid ? S.map.b.filter(p => p.of === b.id).map(cellKey) : [cellKey(b)])) buildCell(k); highlight(b); S.objs.forEach(place); for (const p of S.inB.get(b) || []) seat(p); buildShapes(); } };
   if (go) fly({ x: b.c[0], y: b.c[1], d: Math.max(380, H1 * 7) }, 800, .32);
 }
 
@@ -881,27 +1063,29 @@ function endDraw() { const d = UI.draw; UI.draw = null; $('#place').hidden = tru
 function create(t, h, more) {
   const o = { id: uid(), type: t.id, t: Date.now(), p: toLL(h.x, h.y), addr: nearAddr(h.x, h.y), ...more };
   if (t.id === 'camera') Object.assign(o, { dir: Math.round(((C.b * 180 / Math.PI) % 360 + 360) % 360), fov: 70, range: 40, height: h.z > 1 ? Math.round(Math.min(h.z, 100)) : 4, status: 'Работает' });
+  if (t.id === 'meet') { const d = new Date(Date.now() + 36e5); Object.assign(o, { date: UI.day && UI.day > iso(new Date()) ? UI.day : iso(d), time: String(d.getHours()).padStart(2, '0') + ':00', dur: 60, rem: 30, st: 'plan' }); }
   if (t.id === 'event' || t.id === 'note') { const d = new Date(); o.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   form(place(o), true);
 }
-async function commit(o) { try { await DB.run('objs', 'readwrite', s => s.put(plain(o))); } catch (e) { toast('Не удалось сохранить: проверьте свободное место'); return false; } place(o); if (!S.objs.includes(o)) { S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } linkOsm(); refresh(); return true; }
+async function commit(o) { try { await putObj(o); } catch (e) { toast('Не удалось сохранить: проверьте свободное место'); return false; } place(o); if (!S.objs.includes(o)) { S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } linkOsm(); if (o.type === 'org') { for (const m of meetsOf(o)) place(m); if (o.b) reseat(o.b); } refresh(); return true; }
 
 /* Форма объекта */
 function form(o, isNew) {
   const t = typeOf(o), has = k => (t.f || []).includes(k); UI.list = false; UI.draft = o; UI.sel = null; UI.dirtyForm = !!isNew; o.addP = o.addP || []; o.delP = o.delP || []; highlight(null);
   const inp = (k, l, a = '') => `<label class="f"><span>${l}</span><input data-k="${k}" value="${esc(o[k])}" autocomplete="off" ${a}></label>`, rng = (k, l, u, a) => `<label class="f"><span>${l}: <b data-o="${k}">${o[k]}</b>${u}</span><input type="range" data-k="${k}" data-n value="${o[k]}" ${a}></label>`;
   const sel = (k, l, v) => `<label class="f"><span>${l}</span><select data-k="${k}">${v.map(x => `<option${x === (o[k] || v[0]) ? ' selected' : ''}>${x}</option>`).join('')}</select></label>`;
-  let h = inp('title', t.id === 'org' ? 'Название организации' : 'Название', `placeholder="${esc(t.name)}"`);
+  let h = inp('title', t.id === 'org' ? 'Название организации' : t.id === 'meet' ? 'О чём встреча' : 'Название', `placeholder="${esc(t.name)}"`);
   if (has('cam')) h += `` + rng('dir', 'Направление', '°', 'min="0" max="359"') + `<button class="btn" data-a="aim" style="margin:-4px 0 14px">${ic('north', 20)}Как смотрит карта</button><div class="two">${rng('fov', 'Угол', '°', 'min="10" max="360" step="5"')}${rng('range', 'Дальность', ' м', 'min="5" max="200" step="5"')}</div>` + rng('height', 'Высота установки', ' м', 'min="1" max="100"') + sel('status', 'Состояние', ['Работает', 'Не работает', 'Неизвестно']) + inp('owner', 'Кому принадлежит') + inp('keep', 'Сколько дней хранятся записи', 'inputmode="numeric" placeholder="Например, 14"');
+  if (has('meet')) { const so = (k, l, v) => `<label class="f"><span>${l}</span><select data-k="${k}" data-n>${v.map(([x, n]) => `<option value="${x}"${x === (o[k] ?? v[0][0]) ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`; h += `<div class="two">${inp('date', 'Дата', 'type="date"')}${inp('time', 'Время', 'type="time"')}</div><div class="two">${so('dur', 'Длительность', [[15, '15 минут'], [30, '30 минут'], [45, '45 минут'], [60, '1 час'], [90, '1,5 часа'], [120, '2 часа'], [180, '3 часа']])}${so('rem', 'Напомнить', REM)}</div>`; }
   if (has('link')) h += `<span class="lab">Организация</span><div id="lk"></div>`;
   if (has('cat')) h += inp('cat', 'Вид деятельности', 'placeholder="Банк, кафе, клиника…"');
-  if (has('date')) h += has('time') ? `<div class="two">${inp('date', 'Дата', 'type="date"')}${inp('time', 'Время', 'type="time"')}</div>` : inp('date', 'Дата', 'type="date"');
+  if (has('date') && !has('meet')) h += has('time') ? `<div class="two">${inp('date', 'Дата', 'type="date"')}${inp('time', 'Время', 'type="time"')}</div>` : inp('date', 'Дата', 'type="date"');
   if (has('access')) h += sel('access', 'Доступ', ['Свободный', 'По пропуску', 'Закрыт']);
   if (has('places')) h += inp('places', 'Количество мест', 'inputmode="numeric"');
   if (has('color')) h += `<span class="lab">Цвет</span><div class="sw">${COLORS.map(c => `<button data-a="col" data-v="${c}" class="${colorOf(o) === c ? 'on' : ''}" style="background:${c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`;
   h += `<label class="f"><span>Описание</span><textarea data-k="desc">${esc(o.desc)}</textarea></label>` + inp('addr', 'Адрес');
   if (has('phone')) h += inp('phone', 'Телефон', 'type="tel"'); if (has('email')) h += inp('email', 'Почта', 'type="email" autocapitalize="off"'); if (has('site')) h += inp('site', 'Сайт', 'type="url" autocapitalize="off"'); if (has('hours')) h += inp('hours', 'Часы работы', 'placeholder="Пн–Пт 09:00–18:00; Сб 10:00–15:00"'); if (has('floor')) h += inp('floor', 'Этаж');
-  if (has('contacts')) h += `<span class="lab">${t.id === 'camera' ? 'Кому ещё звонить по этой камере' : 'Руководитель и контактные лица'}</span><div id="cons"></div><button class="btn" data-a="con" style="margin-bottom:14px">${ic('plus', 20)}${t.id === 'camera' ? 'Человек' : 'Контакт'}</button>`;
+  if (has('contacts')) h += `<span class="lab">${t.id === 'camera' ? 'Кому ещё звонить по этой камере' : t.id === 'meet' ? 'С кем встреча' : 'Руководитель и контактные лица'}</span><div id="cons"></div><button class="btn" data-a="con" style="margin-bottom:14px">${ic('plus', 20)}${t.id === 'org' ? 'Контакт' : 'Человек'}</button>`;
   h += `<label class="f"><span>Метки через запятую</span><input data-k="tags" value="${esc((o.tags || []).join(', '))}" autocomplete="off" autocapitalize="off" placeholder="важное, проверить"></label><span class="lab">Фото</span><div class="ph" id="ph"></div>`;
   const cons = () => { if ($('#cons')) $('#cons').innerHTML = (o.contacts || []).map((c, i) => `<div class="con"><input data-c="${i}.n" placeholder="Имя" aria-label="Имя" value="${esc(c.n)}"><input data-c="${i}.r" placeholder="Должность" aria-label="Должность" value="${esc(c.r)}"><div class="row" style="flex-wrap:nowrap"><input data-c="${i}.p" type="tel" placeholder="Телефон" aria-label="Телефон" value="${esc(c.p)}"><button class="btn d" data-a="uncon" data-v="${i}" aria-label="Убрать контакт">${ic('trash', 20)}</button></div></div>`).join(''); };
   // связь с организацией: сначала ближайшие, потом поиск по всем
@@ -919,8 +1103,8 @@ function form(o, isNew) {
     link: v => { UI.dirtyForm = true; delete o.con; if (v[0] === 'm') o.org = v.slice(1); else UI.linkPoi = S.map.p[+v.slice(1)]; lk(); }, unlink: () => { UI.dirtyForm = true; UI.linkPoi = null; delete o.org; delete o.con; lk(); },
     con: () => { (o.contacts = o.contacts || []).push({ id: uid(), n: '', r: t.id === 'org' && !o.contacts.length ? ROLES[0] : '', p: '' }); cons(); }, uncon: v => { o.contacts.splice(+v, 1); cons(); }, rmo: v => { o.delP.push(v); ph(); }, rmn: v => { o.addP.splice(+v, 1); ph(); },
     save: async (v, b) => {
-      b.disabled = true; if (UI.linkPoi) { const g = place(fromPoi(UI.linkPoi)); if (!await commit(g)) { b.disabled = false; return; } o.org = g.id; UI.linkPoi = null; } o.contacts = (o.contacts || []).filter(c => c.n || c.p); if (!o.contacts.length) delete o.contacts; if (has('cam')) { o.status = o.status || 'Работает'; const k = parseInt(o.keep, 10); if (k > 0 && k < 3700) o.keep = k; else delete o.keep; } if (has('access')) o.access = o.access || 'Свободный';
-      try { for (const p of o.addP) await DB.run('photos', 'readwrite', s => s.put({ id: uid(), obj: o.id, b: p.b })); for (const id of o.delP) await DB.run('photos', 'readwrite', s => s.delete(id)); } catch (e) { b.disabled = false; return toast('Фото не сохранились: проверьте свободное место'); }
+      if (t.id === 'meet' && !o.date) return toast('Укажите дату встречи'); b.disabled = true; if (UI.linkPoi) { const g = place(fromPoi(UI.linkPoi)); if (!await commit(g)) { b.disabled = false; return; } o.org = g.id; UI.linkPoi = null; } o.contacts = (o.contacts || []).filter(c => c.n || c.p); if (!o.contacts.length) delete o.contacts; if (has('cam')) { o.status = o.status || 'Работает'; const k = parseInt(o.keep, 10); if (k > 0 && k < 3700) o.keep = k; else delete o.keep; } if (has('access')) o.access = o.access || 'Свободный';
+      try { for (const p of o.addP) await putPhoto({ id: uid(), obj: o.id, b: p.b }); for (const id of o.delP) await DB.run('photos', 'readwrite', s => s.delete(id)); } catch (e) { b.disabled = false; return toast('Фото не сохранились: проверьте свободное место'); }
       o.ph = (await photosOf(o.id)).length; o.addP = []; o.delP = []; if (!await commit(o)) { b.disabled = false; return; }
       UI.dirtyForm = false; UI.draft = null; freeUrls(); if (!pass(o)) toast('Сохранено, но скрыто фильтром'); else toast('Сохранено'); showObj(o, true);
     }
@@ -941,8 +1125,8 @@ function editType(t, back) {
   open(t ? 'Изменить тип' : 'Свой тип', `<label class="f"><span>Название</span><input id="tn" value="${esc(n.name)}" placeholder="Например: банкомат" autocomplete="off"></label><span class="lab">Цвет</span><div class="sw" id="tc">${COLORS.map(c => `<button data-a="c" data-v="${c}" class="${n.color === c ? 'on' : ''}" style="background:${c}" aria-label="Цвет ${c}"></button>`).join('')}</div><span class="lab">Значок</span><div class="sw k" id="ti">${ICONS.map(i => `<button data-a="i" data-v="${i}" class="${n.icon === i ? 'on' : ''}" aria-label="Значок ${i}">${ic(i)}</button>`).join('')}</div>`,
     `${t ? `<button class="btn d" data-a="rm" aria-label="Удалить тип">${ic('trash')}</button>` : ''}<button class="btn p w" data-a="ok">Сохранить тип</button>`, {
     c: (v, b) => { n.color = v; $('#tc .on').classList.remove('on'); b.classList.add('on'); }, i: (v, b) => { n.icon = v; $('#ti .on').classList.remove('on'); b.classList.add('on'); },
-    ok: async () => { n.name = $('#tn').value.trim(); if (!n.name) return toast('Введите название типа'); n.many = n.name; S.types = t ? S.types.map(x => x.id === t.id ? n : x) : [...S.types, n]; await DB.set('types', S.types); refresh(); back(); },
-    rm: async () => { if (S.objs.some(o => o.type === t.id)) return toast('Сначала удалите объекты этого типа'); S.types = S.types.filter(x => x.id !== t.id); await DB.set('types', S.types); refresh(); back(); }
+    ok: async () => { n.name = $('#tn').value.trim(); if (!n.name) return toast('Введите название типа'); n.many = n.name; S.types = t ? S.types.map(x => x.id === t.id ? n : x) : [...S.types, n]; await setS('types', S.types); refresh(); back(); },
+    rm: async () => { if (S.objs.some(o => o.type === t.id)) return toast('Сначала удалите объекты этого типа'); S.types = S.types.filter(x => x.id !== t.id); await setS('types', S.types); refresh(); back(); }
   });
 }
 
@@ -952,21 +1136,33 @@ async function showMore() {
   let ready = false; try { ready = !!(await caches.match('app.js')); } catch (e) { }
   open('Настройки', `<div class="seg">${[['auto', 'Как в системе'], ['light', 'День'], ['dark', 'Ночь']].map(([k, l]) => `<button data-a="th" data-v="${k}" class="${S.set.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${sw('mine', 'Мои объекты на карте')}${sw('labels', 'Подписи улиц и зданий')}${sw('poi', 'Места из OpenStreetMap')}${sw('vis', 'Обзор камер с учётом зданий')}${sw('shadow', 'Тени зданий')}
-    <h3>Резервная копия</h3><p class="m s">Объекты и фото хранятся только на этом iPhone. Если удалить приложение, они пропадут, поэтому сохраняйте копию в Файлы или iCloud.</p><div class="row"><button class="btn p w" data-a="exp">Сохранить</button><label class="btn w">Загрузить<input type="file" id="imp" accept=".json,application/json"></label></div>
+    <h3>Защита</h3>${!CR ? '<p class="m s">Шифрование здесь недоступно.</p>' : !LOCK ? `<p class="m s">Сейчас данные не зашифрованы. PIN-код закроет объекты, контакты, фото, журнал и резервные копии.</p><button class="btn p" data-a="pinon">${ic('lock', 20)}Включить PIN-код</button>` : `<p class="m s">Данные зашифрованы.</p><button class="tg${LOCK.bio ? ' on' : ''}" data-a="bio" role="switch" aria-checked="${!!LOCK.bio}">Вход по Face ID<i></i></button><span class="lab" style="margin-top:12px">Блокировать после сворачивания</span><div class="seg">${[[0, 'Сразу'], [60, '1 мин'], [300, '5 мин']].map(([k, l]) => `<button data-a="auto" data-v="${k}" class="${LOCK.auto === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="row"><button class="btn w" data-a="lockn">Заблокировать</button><button class="btn w" data-a="pinch">Сменить PIN</button><button class="btn w" data-a="code">Запасной код</button><button class="btn d w" data-a="pinoff">Отключить PIN</button></div>`}
+    <h3>Резервная копия</h3><p class="m s">Объекты и фото хранятся только на этом iPhone. Если удалить приложение, они пропадут, поэтому сохраняйте копию в Файлы или iCloud. ${LOCK ? 'Копия зашифрована: на другом телефоне её откроет запасной код.' : 'Копия без PIN-кода не шифруется.'}</p><div class="row"><button class="btn p w" data-a="exp">Сохранить</button><label class="btn w">Загрузить<input type="file" id="imp" accept=".json,application/json"></label></div>
     ${S.types.length ? '<h3>Свои типы</h3>' + S.types.map(t => `<button class="li" data-a="et" data-v="${esc(t.id)}">${dotIcon(t)}<span><b>${esc(t.name)}</b></span>${ic('right', 20)}</button>`).join('') : ''}
-    <h3>Карта</h3><p class="m s">Скачана ${new Date(S.map.date).toLocaleDateString('ru')}. Зданий: ${S.map.b.length.toLocaleString('ru')}, из них с указанной высотой ${S.map.b.filter(b => !b.e).length.toLocaleString('ru')}. ${ready ? 'Приложение готово к работе без интернета.' : 'Приложение ещё не сохранилось для работы без интернета: откройте его один раз с сетью.'}</p><button class="btn" data-a="upd">Обновить карту</button>
+    <h3>Карта</h3><p class="m s">Скачана ${new Date(S.map.date).toLocaleDateString('ru')}. Зданий: ${S.map.b.length.toLocaleString('ru')}, из них с известной высотой ${S.map.b.filter(b => !b.e).length.toLocaleString('ru')}. ${ready ? 'Приложение готово к работе без интернета.' : 'Приложение ещё не сохранилось для работы без интернета: откройте его один раз с сетью.'}</p><button class="btn" data-a="upd">Обновить карту</button>
     <h3>Управление</h3><p class="m s">Один палец двигает карту. Двумя пальцами: развести — приблизить, повернуть — вращать, провести вверх или вниз — наклонить. Нажмите на здание, чтобы открыть его. Удерживайте палец, чтобы добавить объект.</p><p class="m s">Данные карты © участники OpenStreetMap, лицензия ODbL.</p>`, '', {
-    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll,
+    sw: async v => { S.set[v] = !S.set[v]; saveSet(); refresh(); const y = body.scrollTop; await showMore(); body.scrollTop = y; }, th: v => { S.set.theme = v; saveSet(); theme(); showMore(); }, et: v => editType(S.types.find(t => t.id === v), showMore), exp: exportAll, pinon: () => setupPin().then(showMore), lockn: lockNow, auto: async v => { LOCK.auto = +v; await DB.set('lock', LOCK); showMore(); },
+    bio: async () => { if (LOCK.bio) { delete LOCK.bio; await DB.set('lock', LOCK); toast('Face ID отключён'); } else await bioSetup(); showMore(); },
+    pinch: async () => { const raw = await askPin('Введите текущий PIN-код'); if (raw) { const p = await newPin(); if (p) { await wrapPin(LOCK, raw, p); await DB.set('lock', LOCK); toast('PIN-код изменён'); } } lockHide(); },
+    code: async () => { const raw = await askPin('Введите PIN-код'); if (raw) { const L = { ...LOCK }, c = await wrapCode(L, raw); if (await showCode(c, true)) { LOCK = L; await DB.set('lock', LOCK); toast('Запасной код заменён'); } } lockHide(); },
+    pinoff: async () => { const raw = await askPin('Введите PIN-код'); lockHide(); if (raw && await ask('Отключить PIN-код?', 'Данные на телефоне и новые резервные копии перестанут шифроваться.', 'Отключить')) { LOCK.off = 1; await DB.set('lock', LOCK); await finishOff(); toast('PIN-код отключён'); showMore(); } },
     upd: async () => { if (!navigator.onLine) return toast('Нужен интернет'); if (await ask('Обновить карту?', 'Скачается свежая карта. Ваши объекты останутся на месте.', 'Обновить')) { close(); intro(true); } }
   }, 'tall');
   UI.onInput = e => { if (e.target.id === 'imp' && e.type === 'change' && e.target.files[0]) importAll(e.target.files[0]); };
 }
 const b64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(new Blob([b])); });
+const unb64 = v => Uint8Array.from(atob(v), c => c.charCodeAt(0));
 async function exportAll() {
-  const photos = []; for (const p of await DB.run('photos', 'readonly', s => s.getAll())) photos.push({ id: p.id, obj: p.obj, b: await b64(p.b) });
-  const d = new Date(), name = `kentron3d-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`, f = new File([JSON.stringify({ app: 'kentron3d', v: 1, types: S.types, floors: S.floors, objs: S.objs.map(plain), photos })], name, { type: 'application/json' });
-  await giveFile(f);
+  const photos = []; for (const r of await DB.run('photos', 'readonly', s => s.getAll())) { const p = await readPhoto(r); photos.push({ id: p.id, obj: p.obj, b: await b64(p.b) }); }
+  let txt = JSON.stringify({ app: 'kentron3d', v: 1, types: S.types, floors: S.floors, lv: S.lv, objs: S.objs.map(plain), photos });
+  if (secret()) { const e = await seal(MK, te.encode(txt), 'backup'), L = LOCK; txt = JSON.stringify({ app: 'kentron3d', v: 2, iv: await b64(e.iv), ct: await b64(e.ct), rs: await b64(L.rs), rit: L.rit, riv: await b64(L.rec.iv), rct: await b64(L.rec.ct) }); }
+  await giveFile(new File([txt], `kentron3d-${iso(new Date())}.json`, { type: 'application/json' }));
 }
+async function openBackup(d) {                                       // зашифрованная копия: своим ключом или запасным кодом того телефона, где её сделали
+  const e = { iv: unb64(d.iv), ct: unb64(d.ct) }; if (MK) try { return JSON.parse(td.decode(await unseal(MK, e, 'backup'))); } catch (x) { }
+  for (let bad = false; ; bad = true) { const c = await askText('Копия зашифрована', bad ? 'Код не подошёл. Проверьте его и введите ещё раз.' : 'Введите запасной код, который был показан при включении PIN-кода.', 'XXXX-XXXX-XXXX-XXXX-XXXX'); if (c == null) return null; try { const raw = await unseal(await passKey(normCode(c), unb64(d.rs), clamp(+d.rit || 1, 1, 5e6)), { iv: unb64(d.riv), ct: unb64(d.rct) }, 'code'); return JSON.parse(td.decode(await unseal(await mainKey(raw), e, 'backup'))); } catch (x) { } }
+}
+const askText = (title, text, ph) => new Promise(r => { const d = $('#dlg'); d.innerHTML = `<div role="dialog"><h2>${esc(title)}</h2><p class="m">${esc(text)}</p><input id="at" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(ph)}" aria-label="${esc(title)}"><div class="row" style="margin-top:12px"><button class="btn w" data-r="0">Отмена</button><button class="btn p w" data-r="1">Открыть</button></div></div>`; d.hidden = false; d.onclick = e => { const b = e.target.closest('[data-r]'); if (b) { const v = $('#at').value; d.hidden = true; r(b.dataset.r === '1' ? v : null); } }; });
 async function giveFile(f) {
   if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
@@ -978,17 +1174,104 @@ function checkObj(o) {                                               // копи
   for (const k of ['title', 'desc', 'addr', 'cat', 'phone', 'site', 'hours', 'time', 'access', 'places', 'status', 'owner', 'email', 'floor']) if (s(o[k])) r[k] = s(o[k]); if (/^\d{4}-\d\d-\d\d$/.test(o.date || '')) r.date = o.date; if (col(o.color)) r.color = o.color;
   for (const [k, a, b, d] of [['dir', 0, 360, 0], ['fov', 10, 360, 70], ['range', 1, 1000, 40], ['height', 0, 300, 4]]) if (o.type === 'camera') r[k] = clamp(isFinite(o[k]) ? +o[k] : d, a, b);
   if (o.type === 'camera') { const k = parseInt(o.keep, 10), D = v => /^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '', H2 = v => /^\d\d:\d\d$/.test(v || '') ? v : ''; if (k > 0 && k < 3700) r.keep = k; if (Array.isArray(o.reqs)) r.reqs = o.reqs.filter(q => q && D(q.date)).map(q => ({ id: typeof q.id === 'string' && !q.id.includes('|') ? q.id.slice(0, 60) : uid(), t: +q.t || Date.now(), s: RS[q.s] ? q.s : 'new', date: q.date, a: H2(q.a), b: H2(q.b), until: D(q.until), x: s(q.x) || '', log: (Array.isArray(q.log) ? q.log : []).filter(l => l && RS[l.s]).map(l => ({ t: +l.t || Date.now(), s: l.s, w: s(l.w) || '', x: s(l.x) || '' })) })); }
+  if (o.type === 'meet') { for (const [k, a, b] of [['dur', 5, 1440], ['rem', -1, 10080]]) if (Number.isFinite(o[k])) r[k] = clamp(o[k], a, b); if (MST[o.st]) r.st = o.st; if (s(o.cal)) r.cal = s(o.cal); if (!/^\d\d:\d\d$/.test(r.time || '')) delete r.time; }
   if (Array.isArray(o.tags)) r.tags = o.tags.map(s).filter(Boolean); if (Array.isArray(o.contacts)) r.contacts = o.contacts.map(c => ({ id: typeof c.id === 'string' ? c.id.slice(0, 60) : uid(), n: s(c.n) || '', r: s(c.r) || '', p: s(c.p) || '' })); return r;
 }
 async function importAll(file) {
   try {
-    const d = JSON.parse(await file.text()); if (d.app !== 'kentron3d' || !Array.isArray(d.objs)) throw 0; const os = d.objs.map(checkObj).filter(Boolean);
+    let d = JSON.parse(await file.text()); if (d.app === 'kentron3d' && d.v === 2) { d = await openBackup(d); if (!d) return; } if (d.app !== 'kentron3d' || !Array.isArray(d.objs)) throw 0; const os = d.objs.map(checkObj).filter(Boolean);
     if (!await ask('Загрузить копию?', `В файле объектов: ${os.length}. Они добавятся к вашим; совпадающие заменятся.`, 'Загрузить')) return;
     for (const t of d.types || []) if (t && typeof t.id === 'string' && /^c\w+$/.test(t.id) && t.name && /^#[0-9a-f]{6}$/i.test(t.color)) { const n = { id: t.id, name: String(t.name).slice(0, 80), many: String(t.name).slice(0, 80), icon: IC[t.icon] ? t.icon : 'pin', color: t.color, geom: 'point', f: ['date'] }; S.types = [...S.types.filter(x => x.id !== n.id), n]; }
-    await DB.set('types', S.types); for (const [k, v] of Object.entries(d.floors || {})) if (+v > 0 && +v <= 60) S.floors[k] = +v; await DB.set('floors', S.floors); FV++;
-    for (const p of d.photos || []) if (p && typeof p.b === 'string') await DB.run('photos', 'readwrite', s => s.put({ id: String(p.id), obj: String(p.obj), b: Uint8Array.from(atob(p.b), c => c.charCodeAt(0)).buffer }));
-    for (const o of os) { await DB.run('objs', 'readwrite', s => s.put(o)); S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } buildCity(); S.objs.forEach(place); linkOsm(); close(); refresh(); toast(`Загружено объектов: ${os.length}`);
+    await setS('types', S.types); for (const [k, v] of Object.entries(d.floors || {})) if (+v > 0 && +v <= 60) S.floors[k] = +v; await setS('floors', S.floors); for (const [k, v] of Object.entries(d.lv || {})) if (/^[nwr][\d.]+$/.test(k) && Number.isInteger(v) && v >= -5 && v <= 60 && v) S.lv[k] = v; await setS('lv', S.lv);
+    for (const p of d.photos || []) if (p && typeof p.b === 'string') await putPhoto({ id: String(p.id), obj: String(p.obj), b: unb64(p.b).buffer });
+    for (const o of os) { await putObj(o); S.objs = S.objs.filter(q => q.id !== o.id); S.objs.push(o); } settle(); buildCity(); close(); refresh(); toast(`Загружено объектов: ${os.length}`);
   } catch (e) { toast('Это не файл резервной копии Кентрон 3D'); }
+}
+
+/* PIN-код, запасной код, Face ID */
+const wrapPin = async (L, raw, pin) => { L.ps = rnd(16); L.it = 600000; L.pin = await seal(await passKey(pin, L.ps, L.it), raw, 'pin'); L.fails = 0; L.until = 0; };
+const ALPH = '23456789ABCDEFGHJKMNPQRSTVWXYZ', normCode = c => String(c).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL1]/g, 'J').replace(/[O0]/g, 'Q');
+const wrapCode = async (L, raw) => { let c = ''; while (c.length < 20) { const v = rnd(1)[0]; if (v < 240) c += ALPH[v % 30]; } L.rs = rnd(16); L.rit = 100000; L.rec = await seal(await passKey(c, L.rs, L.rit), raw, 'code'); return c.match(/.{4}/g).join('-'); };
+const lockEl = $('#lock'); let locked = false, padKey = null;
+const lockHide = () => { lockEl.hidden = true; lockEl.innerHTML = ''; padKey = null; };
+document.addEventListener('keydown', e => { if (padKey && !lockEl.hidden && (/^\d$/.test(e.key) || e.key === 'Backspace')) padKey(e.key); });
+function pad({ title, sub = '', bad, cancel, bio, forgot, until = 0 }) {   // цифровая панель; отдаёт { pin } или { go: 'cancel' | 'bio' | 'forgot' }
+  return new Promise(r => {
+    let v = '', tm = 0; lockEl.hidden = false; const wait = () => until > Date.now(), end = x => { clearInterval(tm); padKey = null; r(x); };
+    lockEl.innerHTML = `<div class="pad"><div class="lk">${ic('lock', 34)}</div><h1>${esc(title)}</h1><p id="ps" class="${bad ? 'bad' : 'm'}" role="status">${esc(sub)}</p><div class="dots" aria-hidden="true">${'<i></i>'.repeat(6)}</div><div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join('')}${bio ? `<button data-k="bio" class="t" aria-label="Войти по Face ID">${ic('face', 32)}</button>` : '<span></span>'}<button data-k="0">0</button><button data-k="Backspace" class="t" aria-label="Стереть цифру">${ic('del', 28)}</button></div>${cancel ? '<button class="lnk2" data-k="cancel">Отмена</button>' : ''}${forgot ? '<button class="lnk2" data-k="forgot">Забыли PIN-код?</button>' : ''}</div>`;
+    const dots = () => lockEl.querySelectorAll('.dots i').forEach((d, i) => d.className = i < v.length ? 'on' : ''), tickW = () => { const p = $('#ps'); if (!p) return clearInterval(tm); if (wait()) { const n = Math.ceil((until - Date.now()) / 1000); p.className = 'bad'; p.textContent = 'Слишком много попыток. Подождите ' + (n > 90 ? Math.ceil(n / 60) + ' мин' : n + ' с'); } else { clearInterval(tm); p.className = 'm'; p.textContent = 'Можно попробовать ещё раз'; } }; if (wait()) { tickW(); tm = setInterval(tickW, 500); }
+    padKey = k => { if (k === 'bio' || k === 'cancel' || k === 'forgot') return end({ go: k }); if (wait() || v.length > 5) return; v = k === 'Backspace' ? v.slice(0, -1) : v + k; dots(); if (v.length === 6) setTimeout(() => end({ pin: v }), 90); };
+    lockEl.onclick = e => { const b = e.target.closest('[data-k]'); if (b && padKey) padKey(b.dataset.k); };
+  });
+}
+async function tryPin(pin) {                                         // ключ или null; после 5 ошибок паузы растут
+  try { const raw = await unseal(await passKey(pin, LOCK.ps, LOCK.it), LOCK.pin, 'pin'); if (LOCK.fails) { LOCK.fails = 0; LOCK.until = 0; await DB.set('lock', LOCK); } return raw; }
+  catch (e) { LOCK.fails = (LOCK.fails || 0) + 1; if (LOCK.fails >= 5) LOCK.until = Date.now() + [30, 60, 300, 900, 3600][Math.min(LOCK.fails - 5, 4)] * 1000; await DB.set('lock', LOCK); return null; }
+}
+async function askPin(title) { for (let bad = false; ; bad = true) { const a = await pad({ title, sub: bad ? 'PIN-код не подошёл' : '', bad, cancel: true, until: LOCK.until }); if (a.go) return null; const raw = await tryPin(a.pin); if (raw) return raw; } }
+async function newPin(must) {
+  for (let msg = ''; ; ) {
+    const a = await pad({ title: 'Придумайте PIN-код', sub: msg || '6 цифр', bad: !!msg, cancel: !must }); if (a.go) return null; if (/^(\d)\1+$/.test(a.pin) || '01234567890'.includes(a.pin) || '09876543210'.includes(a.pin)) { msg = 'Слишком простой код, его легко угадать'; continue; }
+    const b = await pad({ title: 'Повторите PIN-код', cancel: !must }); if (b.go) return null; if (a.pin === b.pin) return a.pin; msg = 'Коды не совпали, начните заново';
+  }
+}
+function showCode(code, cancel) {                                    // запасной код: показать и убедиться, что он записан
+  return new Promise(r => {
+    lockEl.hidden = false; const paint = err => { lockEl.innerHTML = `<div class="pad txt2"><h1>Запасной код</h1><p>Если забудете PIN-код, данные откроет только этот код. Он же нужен, чтобы открыть резервную копию на другом телефоне. Восстановить его нельзя.</p><p class="code">${code.replace(/-/g, '-<wbr>')}</p><button class="btn" data-k="copy">Скопировать</button><p class="m s">Сохраните код отдельно от телефона: на бумаге или в менеджере паролей.</p><label class="f"><span>Введите последние 4 знака, чтобы подтвердить</span><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4"></label><p class="bad s" role="status">${err || ''}</p><button class="btn p" data-k="ok">Код сохранён</button>${cancel ? '<button class="lnk2" data-k="no">Отмена</button>' : ''}</div>`; }; paint();
+    lockEl.onclick = async e => { const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'copy') { try { await navigator.clipboard.writeText(code); b.textContent = 'Скопировано'; } catch (x) { b.textContent = 'Не удалось, перепишите вручную'; } } else if (b.dataset.k === 'no') r(false); else if ($('#rc').value.trim().toUpperCase() === code.slice(-4)) r(true); else paint('Знаки не совпали с кодом выше.'); };
+  });
+}
+const busy = t => { lockEl.hidden = false; lockEl.innerHTML = `<div class="pad"><div class="lk">${ic('lock', 34)}</div><h1>${t}</h1></div>`; };
+async function recrypt() {                                           // переписать всё в текущем режиме: с ключом или без
+  for (const r of await DB.run('objs', 'readonly', s => s.getAll())) await putObj(await readObj(r));
+  for (const id of await DB.run('photos', 'readonly', s => s.getAllKeys())) await putPhoto(await readPhoto(await DB.run('photos', 'readonly', s => s.get(id))));
+  for (const k of ['types', 'floors', 'lv']) { const v = await getS(k); if (v !== undefined) await setS(k, v); }
+}
+const finishOff = async () => { await recrypt(); await DB.run('kv', 'readwrite', s => s.delete('lock')); LOCK = null; MK = null; };
+async function setupPin() {
+  const pin = await newPin(); if (!pin) return lockHide(); const raw = rnd(32), L = { v: 1, auto: 60, dirty: 1 }; busy('Готовлю ключ…'); await tick(); const code = await wrapCode(L, raw); await wrapPin(L, raw, pin); if (!await showCode(code, true)) return lockHide();
+  busy('Шифрую данные…'); await tick();
+  try { await DB.set('lock', L); LOCK = L; MK = await mainKey(raw); await recrypt(); delete LOCK.dirty; await DB.set('lock', LOCK); toast('Данные зашифрованы'); } catch (e) { toast('Шифрование не закончилось. Оно продолжится при следующем входе.'); }
+  lockHide(); if (await bioCan() && await ask('Входить по Face ID?', 'PIN-код останется запасным способом входа.', 'Подключить', 'Не сейчас')) await bioSetup(raw);
+}
+const bioCan = async () => { try { return !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); } catch (e) { return false; } };
+async function bioGet(id, salt) { const c = await navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id, transports: ['internal'] }], userVerification: 'required', timeout: 60000, extensions: { prf: { eval: { first: salt } } } } }), p = c.getClientExtensionResults().prf; return p && p.results && p.results.first; }
+async function bioSetup(raw) {
+  if (!await bioCan()) return toast('Face ID здесь недоступен'); if (!raw) { raw = await askPin('Введите PIN-код'); lockHide(); if (!raw) return; }
+  try {
+    const salt = rnd(32), c = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: 'Кентрон 3D' }, user: { id: rnd(16), name: 'Кентрон 3D', displayName: 'Кентрон 3D' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' }, timeout: 60000, extensions: { prf: { eval: { first: salt } } } } });
+    const p = c.getClientExtensionResults().prf; if (!p || p.enabled === false) return toast('Для входа по Face ID нужна iOS 18 или новее');
+    if (!await ask('Проверка Face ID', 'Осталось один раз войти по Face ID, чтобы связать его с вашими данными.', 'Проверить')) return; const k = await bioGet(c.rawId, salt); if (!k) return toast('Для входа по Face ID нужна iOS 18 или новее');
+    LOCK.bio = { id: c.rawId, salt, ...await seal(await bioKey(k), raw, 'bio') }; await DB.set('lock', LOCK); toast('Face ID подключён');
+  } catch (e) { toast('Face ID не подключён. Можно повторить в настройках.'); }
+}
+async function bioOpen() { try { const k = await bioGet(LOCK.bio.id, LOCK.bio.salt); return k ? await unseal(await bioKey(k), LOCK.bio, 'bio') : null; } catch (e) { return null; } }
+function forgot() {                                                  // вход по запасному коду или полное стирание
+  return new Promise(r => {
+    const paint = err => { lockEl.innerHTML = `<div class="pad txt2"><h1>Забыли PIN-код?</h1><p>Введите запасной код, который был показан при включении PIN-кода. После входа зададите новый PIN-код.</p><label class="f"><span>Запасной код</span><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><p class="bad s" role="status">${err || ''}</p><button class="btn p" data-k="ok">Войти</button><button class="btn" data-k="back">Назад</button><p class="m s" style="margin-top:28px">Если нет ни PIN-кода, ни запасного кода, данные открыть нельзя. Можно стереть их и начать заново.</p><button class="lnk2 bad" data-k="wipe">Стереть все данные</button></div>`; }; paint();
+    lockEl.onclick = async e => {
+      const b = e.target.closest('[data-k]'); if (!b) return; if (b.dataset.k === 'back') return r(null);
+      if (b.dataset.k === 'wipe') { lockEl.style.visibility = 'hidden'; const y = await ask('Стереть все данные?', 'Объекты, контакты, фото и журнал удалятся навсегда. Вернуть их сможет только резервная копия с запасным кодом.', 'Стереть'); lockEl.style.visibility = ''; if (!y) return; for (const k of ['objs', 'photos']) await DB.run(k, 'readwrite', s => s.clear()); for (const k of ['lock', 'types', 'floors', 'lv']) await DB.run('kv', 'readwrite', s => s.delete(k)); return location.reload(); }
+      const v = normCode($('#rc').value); b.disabled = true; try { r(await unseal(await passKey(v, LOCK.rs, LOCK.rit), LOCK.rec, 'code')); } catch (x) { paint('Код не подошёл. Проверьте его и введите ещё раз.'); }
+    };
+  });
+}
+async function unlock() {                                            // не возвращается, пока данные не открыты
+  locked = true; let raw = null, sub = '', byCode = false; if (LOCK.bio) { const p = pad({ title: 'Кентрон 3D закрыт', bio: true, forgot: true, until: LOCK.until }); const f = document.hidden ? null : await Promise.race([bioOpen().then(raw => ({ raw })), p]); if (f && f.raw) raw = f.raw; else if (f && f.pin) { raw = await tryPin(f.pin); if (!raw) sub = 'PIN-код не подошёл'; } else if (f && f.go === 'bio') raw = await bioOpen(); else if (f && f.go === 'forgot') { raw = await forgot(); byCode = !!raw; } }
+  while (!raw) { const a = await pad({ title: 'Введите PIN-код', sub, bad: !!sub, bio: !!LOCK.bio, forgot: true, until: LOCK.until }); sub = ''; if (a.go === 'bio') raw = await bioOpen(); else if (a.go === 'forgot') { raw = await forgot(); byCode = !!raw; } else { raw = await tryPin(a.pin); if (!raw) sub = 'PIN-код не подошёл'; } }
+  MK = await mainKey(raw); if (byCode) { await wrapPin(LOCK, raw, await newPin(true)); await DB.set('lock', LOCK); }
+  busy('Открываю…'); await tick(); if (LOCK.off) await finishOff(); else if (LOCK.dirty) { await recrypt(); delete LOCK.dirty; await DB.set('lock', LOCK); }
+  if (S.away) await loadAll(); S.away = false; if (S.map) { settle(); buildCity(); refresh(); } locked = false; hidAt = 0; lockHide();
+}
+function lockNow() {
+  if (!LOCK || locked) return; if (!lockEl.hidden) return location.reload(); locked = true; $('#dlg').hidden = true; $('#view').hidden = true; $('#view').innerHTML = ''; document.activeElement && document.activeElement.blur();
+  busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
+  return unlock();
+}
+let hidAt = 0; const cover = $('#cover');
+document.addEventListener('visibilitychange', () => { if (!LOCK) return; if (document.hidden) { hidAt = Date.now(); cover.hidden = false; } else { if (hidAt && !locked && Date.now() - hidAt >= LOCK.auto * 1000) lockNow(); cover.hidden = true; } });
+async function loadAll() {
+  S.types = await getS('types') || []; S.floors = await getS('floors') || {}; S.lv = await getS('lv') || {}; const l = []; let bad = 0; for (const r of await DB.run('objs', 'readonly', s => s.getAll())) { try { l.push(await readObj(r)); } catch (e) { bad++; } } S.objs = l; if (bad) toast('Не открылись записи: ' + bad);
 }
 
 /* ───────── 11. Запуск ───────── */
@@ -996,28 +1279,36 @@ function theme() { dark = S.set.theme === 'dark' || (S.set.theme === 'auto' && m
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 const ART = (() => { let s = ''; const b = (x, y, w, h, c) => `<path fill="${c[0]}" d="M${x} ${y}v${-h}l${w} ${w / 2}v${h}z"/><path fill="${c[1]}" d="M${x + w} ${y + w / 2}v${-h}l${w} ${-w / 2}v${h}z"/><path fill="${c[2]}" d="M${x} ${y - h}l${w} ${-w / 2}l${w} ${w / 2}l${-w} ${w / 2}z"/>`; const T = [['#d98f78', '#c27460', '#f3c0a8'], ['#e3a68c', '#cb8670', '#f8d3bd'], ['#cf7f6c', '#b26454', '#eaae97']]; let k = 0; for (let r = 0; r < 8; r++) for (let c = 0; c < 6; c++) { const x = c * 88 - 50 + (r % 2) * 44, y = 118 + r * 24; k = (k * 7 + r * 5 + c * 3 + 1) % 11; s += b(x, y, 34, 18 + k * 9, T[k % 3]); } return `<svg class="art" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#b4574d" d="M0 0h400v300H0z"/><path fill="#f6d9c4" d="M70 96L132 34l22 20 38-36 66 78z"/><path fill="#fff" d="M192 18l-19 18 12 5 8-5 10 7 8-3z"/>${s}</svg>`; })();
 function intro(update) {
-  const el = $('#intro'), ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), app = navigator.standalone || matchMedia('(display-mode:standalone)').matches;
+  const el = $('#intro'), ios = isIOS(), app = isApp();
   const paint = h => { el.innerHTML = ART + `<section>${h}</section>`; el.hidden = false; };
   const load = () => {
     paint(`<h1>Кентрон 3D</h1><p>Карта центра Еревана с объёмными зданиями, вашими объектами и работой без интернета.</p><p class="m">Один раз нужен интернет, чтобы скачать карту.</p><div id="pg"></div><button class="btn p" data-a="go">${update ? 'Обновить карту' : 'Скачать карту'}</button>${update ? '<button class="btn" data-a="no">Отмена</button>' : ''}`);
     act = { no: () => { el.hidden = true; act = {}; }, go: async (v, b) => { b.hidden = true; const say = (s, k) => { $('#pg').innerHTML = `<p aria-live="polite">${esc(s)}</p><progress max="1" value="${k}"></progress>`; };
-      try { const m = await downloadMap(say); say('Сохраняю на телефон…', .92); await tick(); await DB.set('map', m); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); say('Почти готово…', .97); await tick(); start(m); act = {}; el.hidden = true; }
+      try { const m = await downloadMap(say); say('Сохраняю на телефон…', .92); await tick(); await DB.set('map', m); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); say('Почти готово…', .97); await tick(); start(m); act = {}; el.hidden = true; hello(); }
       catch (e) { $('#pg').innerHTML = `<p style="color:var(--acc);font-weight:600">${esc(/[а-я]/i.test(e.message) ? e.message : 'Не получилось скачать карту. Проверьте интернет и свободное место, затем попробуйте ещё раз.')}</p>`; b.hidden = false; b.textContent = 'Попробовать ещё раз'; } } };
   };
   if (ios && !app && !update) { paint(`<h1>Установите на экран «Домой»</h1><ol><li>Нажмите «Поделиться» в Safari.</li><li>Выберите «На экран „Домой“».</li><li>Откройте «Кентрон 3D» с нового значка и скачайте карту там.</li></ol><p class="m s">У приложения со значка своя память: карта и объекты из Safari в него не перейдут.</p><button class="btn" data-a="skip">Попробовать в Safari</button>`); act = { skip: load }; } else load();
 }
 function start(m) {
-  S.map = m; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
+  S.map = m; WG = null; UI.route = null; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
   const ids = new Map(m.b.map(b => [b.id, b])), lm = new Set(m.lm); S.inB = new Map(); S.bins = new Map(); const bin = (x, y) => { const k = Math.floor(x / LZ) + ':' + Math.floor(y / LZ); let l = S.bins.get(k); if (!l) S.bins.set(k, l = [[], []]); return l; };
-  const nearB = (x, y) => { let r = findAt(m.b, GRID, x, y), bd = 6; if (!r) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of GRID.get(Math.floor(x / CELL + i) + ':' + Math.floor(y / CELL + j)) || []) { const b = m.b[k]; if (x < b.x[0] - 6 || x > b.x[2] + 6 || y < b.x[1] - 6 || y > b.x[3] + 6) continue; const q = b.r[0]; for (let n = 0; n < q.length; n += 2) { const d = segDist(x, y, q[n], q[n + 1], q[(n + 2) % q.length], q[(n + 3) % q.length]); if (d < bd) { bd = d; r = b; } } } return r && r.of ? ids.get(r.of) || r : r; };
-  for (const p of m.p) { if (p.s) continue; const b = p.bid ? ids.get(p.bid) : nearB(p.x, p.y); if (b) { p.b = b; p.z = heightOf(b); if (!p.a) p.a = b.a; if (b.n === p.n && lm.has(b)) p.dup = 1; let l = S.inB.get(b); if (!l) S.inB.set(b, l = []); l.push(p); } else p.z = 0; }
+  const nearB = (x, y) => { let r = findAt(m.b, GRID, x, y), bd = 6; if (!r) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of GRID.get(Math.floor(x / CELL + i) + ':' + Math.floor(y / CELL + j)) || []) { const b = m.b[k]; if (x < b.x[0] - 6 || x > b.x[2] + 6 || y < b.x[1] - 6 || y > b.x[3] + 6) continue; const q = b.r[0]; for (let n = 0; n < q.length; n += 2) { const d = segDist(x, y, q[n], q[n + 1], q[(n + 2) % q.length], q[(n + 3) % q.length]); if (d < bd) { bd = d; r = b; } } } return r && r.of ? ids.get(r.of) || r : r; }; S.nearB = nearB; S.poi = new Map(m.p.map(p => [p.id, p]));
+  for (const p of m.p) { if (p.s) continue; const b = p.bid ? ids.get(p.bid) : nearB(p.x, p.y); if (b) { p.b = b; if (!p.a) p.a = b.a; if (b.n === p.n && lm.has(b)) p.dup = 1; let l = S.inB.get(b); if (!l) S.inB.set(b, l = []); l.push(p); } }
   S.big = m.p.filter(p => p.s > 12000 || p.c === 'm'); for (const p of m.p) if (!(p.s > 12000 || p.c === 'm')) bin(p.x, p.y)[0].push(p); for (const b of m.b) if (b.u) bin(b.c[0], b.c[1])[1].push(b);
-  S.objs.forEach(place); linkOsm(); buildGround(); buildCity(); buildShapes(); $('#ui').hidden = false; chrome(); resize();
-  if (m.v !== 2 && navigator.onLine) ask('Обновить карту?', 'В новой карте есть телефоны и часы работы организаций. Ваши объекты останутся на месте.', 'Обновить', 'Позже').then(y => y && intro(true));
+  settle(); buildGround(); buildCity(); buildShapes(); $('#ui').hidden = false; UI.catH = null; chrome(); resize();
+}
+function settle() {                                                  // расставить организации и мои объекты по домам и этажам
+  if (!S.map) return; S.objs.forEach(place); for (const [b, l] of S.inB) b.mf = Math.max(0, ...l.map(p => S.lv[p.id] ?? flo(p.lv) ?? 0)); for (const o of S.objs) if (o.type === 'org' && o.b) o.b.mf = Math.max(o.b.mf || 0, flo(o.floor) || 0);
+  for (const p of S.map.p) if (!p.s) seat(p); S.objs.forEach(place); linkOsm(); FV++; S.maxH = 0; for (const b of S.map.b) S.maxH = Math.max(S.maxH, heightOf(b), b.h + (b.rh || 0));
+}
+async function hello() {                                             // предложения после обновления: защита, затем свежая карта
+  if (!LOCK && CR && !S.set.pinAsk) { const y = await ask('Закрыть данные PIN-кодом?', 'Объекты, контакты, фото и журнал будут зашифрованы. Включить можно и позже, в настройках.', 'Включить', 'Позже'); S.set.pinAsk = 1; saveSet(); if (y) await setupPin(); }
+  if (S.map.v !== 3 && navigator.onLine && await ask('Обновить карту?', 'Скачается только выбранный участок, со свежими организациями. Ваши объекты останутся на месте.', 'Обновить', 'Позже')) intro(true);
 }
 (async () => {
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !UI.draft && !UI.draw) location.reload(); }); }
   resize(); if (!initGL()) { document.body.innerHTML = '<p style="padding:40px 20px">Для трёхмерной карты нужна iOS 15 или новее.</p>'; return; }
-  let map; try { await DB.open(); map = await DB.get('map'); Object.assign(S.set, await DB.get('settings')); S.types = await DB.get('types') || []; S.floors = await DB.get('floors') || {}; S.objs = await DB.run('objs', 'readonly', s => s.getAll()); } catch (e) { toast('Память браузера недоступна. Выключите частный доступ.'); }
-  theme(); requestAnimationFrame(loop); if (map) start(map); else intro();
+  let map; try { await DB.open(); map = await DB.get('map'); Object.assign(S.set, await DB.get('settings')); LOCK = await DB.get('lock') || null; if (LOCK) { S.away = true; busy('Кентрон 3D'); } else await loadAll(); } catch (e) { toast('Память браузера недоступна. Выключите частный доступ.'); }
+  if (map && map.v !== 3 && !map.cut) { crop(map); DB.set('map', map).catch(() => { }); }
+  theme(); requestAnimationFrame(loop); if (map) start(map); if (LOCK) await unlock(); if (map) hello(); else intro();
 })();
