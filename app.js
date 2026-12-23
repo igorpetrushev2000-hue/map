@@ -1614,31 +1614,41 @@ function intro(update) {
 }
 // Организации, которых нет в OpenStreetMap: собраны из открытых источников 23.12.2026. Добавляются поверх карты, скачивать её заново не нужно.
 const HOUSES = { '4': [40.189266, 44.520371], '21': [40.18954, 44.52006], '21/7': [40.18895, 44.51995], '21А': [40.189383, 44.519706], '23': [40.189085, 44.519569] };
+// Точные места на фасадах: расставлены по снимку пользователя. n… — места из OpenStreetMap (Asador, Mao)
+const SPOTS = { 'x-hansfranz': [40.1890823, 44.5199936], 'x-kebablab': [40.1892423, 44.5201888], 'x-bamberg': [40.1893589, 44.5203422], 'x-cincin': [40.1895512, 44.5200953], 'x-idram': [40.189419, 44.5198782], 'x-telcell': [40.1887829, 44.51968], 'n4623357089': [40.1890197, 44.5199172], 'n10948767569': [40.1891529, 44.5200797] };
 const EXTRA = [
-  ['bamberg', 'Bamberg Yerevan', 'Ресторан', 'a', '4', { q: 'бамберг' }],
-  ['kebablab', 'Kebab. Lab', 'Быстрое питание', 'a', '21/7', { ph: '+374 95 020200', w: 'https://kebablab.am', q: 'kebab lab кебаб лаб' }],
-  ['hansfranz', 'Hans & Franz', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', q: 'ханс франц fraz' }],
-  ['azura', 'Azura', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', hr: 'Mo-Su 12:00-00:00', q: 'азура' }],
-  ['jacks', "Jack's Pub", 'Паб', 'a', '21', { ph: '+374 96 808408', q: 'jacks pizza bar джекс' }],
+  ['bamberg', 'Bamberg Yerevan', 'Ресторан', 'a', '4', { q: 'бамберг', d: /bamberg|бамберг/ }],
+  ['kebablab', 'Kebab. Lab', 'Быстрое питание', 'a', '21/7', { ph: '+374 95 020200', w: 'https://kebablab.am', q: 'kebab lab кебаб лаб', d: /kebab\.?\s*lab|кебаб лаб/ }],
+  ['hansfranz', 'Hans & Franz', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', q: 'ханс франц fraz hans&franz', d: /hans\s*(&|and)\s*fra/ }],
+  ['azura', 'Azura', 'Ресторан', 'a', '21/7', { ph: '+374 44 000096', hr: 'Mo-Su 12:00-00:00', q: 'азура', d: /azura|азура/ }],
+  ['jacks', "Jack's Pub", 'Паб', 'a', '21', { ph: '+374 96 808408', q: 'jacks pizza bar джекс', d: /jack.?s\b/ }],
   ['englishplus', 'English +', 'Языковые курсы', 'a', '21', { hr: 'Mo-Sa 09:00-21:00', q: 'english plus курсы английского' }],
   ['realtygroup', 'Realty Group', 'Агентство недвижимости', 'o', '21', {}],
   ['aritour', 'Ari Tour', 'Турагентство', 's', '21', { ph: '+374 77 404050; +374 96 100303', hr: 'Mo-Su 09:00-18:00', q: 'ари тур' }],
-  ['haldi', 'Haldi.co', 'Кафе', 'a', '23', { ph: '+374 91 221848', w: 'https://haldico.com', q: 'haldico coffee халдико кофе' }],
+  ['haldi', 'Haldi.co', 'Кафе', 'a', '23', { ph: '+374 91 221848', w: 'https://haldico.com', q: 'haldico coffee халдико кофе', d: /haldi|халди|խալդի/ }],
   ['cec', 'Центральная избирательная комиссия РА', 'Госучреждение', 'o', '21А', { w: 'https://www.elections.am', q: 'цик кентронакан ынтракан ԿԸՀ central electoral commission' }],
+  ['cincin', 'Cin Cin', 'Бар', 'a', '21', { q: 'чин чин', d: /cin\s?cin/ }],
+  ['idram', 'Idram', 'Платёжный терминал', 'o', '21А', { q: 'идрам', d: /idram/, near: 40 }],
+  ['telcell', 'Telcell', 'Платёжный терминал', 'o', '', { q: 'телсел', a: '', d: /telcell/, near: 40 }],
 ];
 const kochar = a => /геворг|գևորգ|gevorg/i.test(a) && /коч|քոչ|koch|qoch/i.test(a);
 const houseKey = u => String(u || '').toUpperCase().replace(/A/g, 'А').replace(/\s/g, '');
 function addExtra(m) {
-  const low = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), used = {};
+  const low = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), used = {}; S.moved = new Map(); const move = (p, id, from) => { const s = SPOTS[id]; if (s && !p.at0) { p.at0 = 1; [p.x, p.y] = toXY(...s); delete p.bid; } if (from) S.moved.set(id, { p, from }); };
   for (const [key, n, k, c, h, more] of EXTRA) {
     const id = 'x-' + key; if (m.p.some(p => p.id === id)) continue;
-    const b = m.b.find(v => !v.of && v.a && kochar(v.a) && houseKey(v.u) === h);
-    let [x, y] = b ? b.c : toXY(...HOUSES[h]);
-    if (m.p.some(p => low(p.n) === low(n) && Math.hypot(p.x - x, p.y - y) < 150)) continue;
-    const i = used[h] = (used[h] || 0) + 1; x += 3 * Math.cos(i * 2.4); y += 3 * Math.sin(i * 2.4);
-    const { q = '', ...f } = more, o = { id, x, y, n, q: (n + ' ' + q + ' ' + k).toLowerCase(), c, k, a: 'улица Геворга Кочара, ' + h, s: 0, ...f };
-    if (b) o.bid = b.id; o.g = catOf(k, o.q, c); m.p.push(o);
+    const l = m.b.filter(v => !v.of && v.a && kochar(v.a) && houseKey(v.u) === h), s = SPOTS[id], hx = HOUSES[h] ? toXY(...HOUSES[h]) : toXY(...s), gap = v => Math.hypot(v.c[0] - hx[0], v.c[1] - hx[1]), b = l.filter(v => gap(v) < 120).sort((p, q) => gap(p) - gap(q))[0], c0 = l[0] ? l[0].c : hx, c1 = b ? b.c : hx;   // домов с одним номером бывает несколько: берём нужный
+    const { q = '', d, near = 150, ...f } = more, i = used[h] = (used[h] || 0) + 1, jx = 3 * Math.cos(i * 2.4), jy = 3 * Math.sin(i * 2.4), from = [c0[0] + jx, c0[1] + jy], at = s ? toXY(...s) : c1;
+    const same = m.p.find(p => !/^x-/.test(p.id) && !(p.s > 0) && Math.hypot(p.x - at[0], p.y - at[1]) < near && (low(p.n) === low(n) || (d && d.test(p.q))));
+    if (same) { for (const v of ['ph', 'w', 'hr']) if (!same[v] && f[v] && !same.o) same[v] = f[v]; move(same, id, from); continue; }   // место уже есть в OpenStreetMap: второй раз не добавляем
+    const o = { id, x: c1[0] + jx, y: c1[1] + jy, n, q: (n + ' ' + q + ' ' + k).toLowerCase(), c, k, a: 'улица Геворга Кочара, ' + h, s: 0, ...f };
+    if (b) o.bid = b.id; move(o, id, from); o.g = catOf(k, o.q, c); m.p.push(o);
   }
+  for (const p of m.p) if (/^n/.test(p.id) && SPOTS[p.id]) move(p, p.id, [p.x, p.y]);
+}
+// Организации с моими данными, созданные до этой расстановки, переезжают вместе со своим местом. Те, что я двигал сам, остаются
+function moveOwn() {
+  if (S.moved) for (const o of S.objs) { const v = o.osm && S.moved.get(o.osm); if (!v || !o.p) continue; const c = toXY(...o.p), d = Math.hypot(c[0] - v.from[0], c[1] - v.from[1]); let ch = false; if (o.osm !== v.p.id && !S.objs.some(q => q.osm === v.p.id)) { o.osm = v.p.id; ch = true; } if (d < 1.5 && Math.hypot(v.p.x - c[0], v.p.y - c[1]) > .5) { o.p = toLL(v.p.x, v.p.y); ch = true; } if (ch) putObj(o).catch(() => { }); }
 }
 function start(m) {
   S.map = m; navDirty(); UI.route = null; GRID = buildGrid(m.b); m.lm = m.b.filter(b => b.n && !b.of && (b.sp || b.ar > 250)).sort((a, b) => b.sp - a.sp || b.ar - a.ar); S.streetsByRank = [...m.streets].sort((a, b) => a.c - b.c);
@@ -1651,7 +1661,7 @@ function start(m) {
 }
 function settle() {                                                  // расставить организации и мои объекты по домам и этажам
   if (!S.map) return; S.objs.forEach(place); for (const [b, l] of S.inB) b.mf = Math.max(0, ...l.map(p => S.lv[p.id] ?? flo(p.lv) ?? 0)); for (const o of S.objs) if (isO(o) && o.b) o.b.mf = Math.max(o.b.mf || 0, flo(o.floor) || 0);
-  for (const p of S.map.p) if (!p.s) seat(p); S.objs.forEach(place); linkOsm(); FV++; S.maxH = 0; for (const b of S.map.b) S.maxH = Math.max(S.maxH, heightOf(b), b.h + (b.rh || 0));
+  for (const p of S.map.p) if (!p.s) seat(p); moveOwn(); S.objs.forEach(place); linkOsm(); FV++; S.maxH = 0; for (const b of S.map.b) S.maxH = Math.max(S.maxH, heightOf(b), b.h + (b.rh || 0));
 }
 async function hello() {                                             // предложения после обновления: защита, затем свежая карта
   if (!LOCK && CR && !S.set.pinAsk) { const y = await ask('Закрыть данные PIN-кодом?', 'Объекты, контакты, фото и журнал будут зашифрованы. Включить можно и позже, в настройках.', 'Включить', 'Позже'); S.set.pinAsk = 1; saveSet(); if (y) await setupPin(); }
