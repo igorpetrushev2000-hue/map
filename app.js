@@ -147,6 +147,14 @@ function joinRings(parts) {                                        // сборк
   return { rings: out, bad };
 }
 const FENCE = /^(fence|wall|retaining_wall|city_wall|hedge|guard_rail|jersey_barrier|cable_barrier|yes)$/;
+// Входы, ворота и шлагбаумы: [x, y, вид, номер подъезда, закрыто]. Вид: s подъезд, m главный вход, e вход, g ворота, l шлагбаум
+function doorOf(t, x, y) {
+  let k = '';
+  if (t.entrance) { if (/^(no|emergency|exit|service|garage)$/.test(t.entrance)) return null; k = t.entrance === 'staircase' ? 's' : t.entrance === 'main' ? 'm' : 'e'; if (t.ref && k === 'e') k = 's'; }
+  else if (t.barrier === 'lift_gate') k = 'l'; else if (/^(gate|swing_gate|sliding_gate|wicket_gate)$/.test(t.barrier || '')) k = 'g'; else return null;
+  const r1 = v => Math.round(v * 10) / 10;
+  return [r1(x), r1(y), k, k === 'g' || k === 'l' ? '' : String(t.ref || t['addr:flats'] || '').slice(0, 6), t.locked === 'yes' || /^(private|no)$/.test(t.access || '') ? 1 : 0];
+}
 function compileOSM(elements) {
   const nodes = new Map(), ways = new Map(), rels = new Map();
   for (const e of elements) {
@@ -155,7 +163,7 @@ function compileOSM(elements) {
     else if (e.type === 'relation') rels.set(e.id, e);
   }
   const line = w => { const o = []; for (const id of w.nodes || []) { const n = nodes.get(id); if (!n) continue; const l = o.length; if (l && o[l - 2] === n.x && o[l - 1] === n.y) continue; o.push(n.x, n.y); } return o; };
-  const M = { b: [], g: [], r: [], p: [], streets: [], f: [], n: [], x: [], e: [], date: Date.now(), v: 4 }, ruStreet = new Map();
+  const M = { b: [], g: [], r: [], p: [], streets: [], f: [], n: [], x: [], e: [], d: [], date: Date.now(), v: 4 }, ruStreet = new Map();
   for (const w of ways.values()) { const t = w.tags; if (t && t.highway && t.name) for (const k of ['name', 'name:en', 'name:hy', 'name:ru']) if (t[k]) ruStreet.set(t[k], nm(t)); }
   const addr = t => { const s = t['addr:street:ru'] || ruStreet.get(t['addr:street']) || t['addr:street'] || t['addr:place'] || '', n = t['addr:housenumber'] || ''; return s && n ? s + ', ' + n : s || n; };
   const parts = [];
@@ -218,7 +226,7 @@ function compileOSM(elements) {
   for (const p of parts) if (!p.of || M.b.some(b => b.id === p.of && b.hid) || p.m > 0) M.b.push(p);
   for (const [id, n] of nodes) if (n.t && isOrg(n.t)) org('n' + id, n.t, n.x, n.y);
   // Для пешей навигации: ворота и калитки, переходы, входы в здания
-  for (const n of nodes.values()) { const t = n.t; if (!t || !inArea(n.x, n.y)) continue; if (/^(gate|swing_gate|wicket_gate|door|turnstile|lift_gate|sliding_gate|entrance|kissing_gate|full-height_turnstile|chain)$/.test(t.barrier || '')) M.n.push([n.x, n.y, t.foot === 'no' || (!/lift_gate|chain/.test(t.barrier) && !/^(yes|designated|permissive)$/.test(t.foot || '') && (/^(private|no)$/.test(t.access || '') || t.locked === 'yes')) ? 0 : 1]); if (t.highway === 'crossing' && t.crossing !== 'no') M.x.push([n.x, n.y]); if (t.entrance && t.entrance !== 'no' && !/^(emergency|exit|service|garage)$/.test(t.entrance)) M.e.push([n.x, n.y]); }
+  for (const n of nodes.values()) { const t = n.t; if (!t || !inArea(n.x, n.y)) continue; const dr = doorOf(t, n.x, n.y); if (dr) M.d.push(dr); if (/^(gate|swing_gate|wicket_gate|door|turnstile|lift_gate|sliding_gate|entrance|kissing_gate|full-height_turnstile|chain)$/.test(t.barrier || '')) M.n.push([n.x, n.y, t.foot === 'no' || (!/lift_gate|chain/.test(t.barrier) && !/^(yes|designated|permissive)$/.test(t.foot || '') && (/^(private|no)$/.test(t.access || '') || t.locked === 'yes')) ? 0 : 1]); if (t.highway === 'crossing' && t.crossing !== 'no') M.x.push([n.x, n.y]); if (t.entrance && t.entrance !== 'no' && !/^(emergency|exit|service|garage)$/.test(t.entrance)) M.e.push([n.x, n.y]); }
   // Филиалам без телефона подходит общий номер сети, если он повторяется у нескольких филиалов
   const nets = new Map(); for (const p of M.p) if (p.br) { let g = nets.get(p.br); if (!g) nets.set(p.br, g = { t: new Map(), w: '' }); for (const x of splitTel(p.ph)) { const k = x.replace(/\D/g, ''); const e = g.t.get(k) || [x, 0]; e[1]++; g.t.set(k, e); } if (p.w && !g.w) g.w = p.w; }
   for (const p of M.p) if (p.br) { const g = nets.get(p.br); if (!p.ph) { const e = [...g.t.values()].sort((a, b) => b[1] - a[1])[0]; if (e && e[1] > 1) { p.ph = e[0]; p.net = 1; } } if (!p.w && g.w) p.w = g.w; }
@@ -279,6 +287,21 @@ async function downloadMap(say) {
   const m = compileOSM(el);
   if (m.b.length < 200) throw new Error('Сервер прислал неполную карту. Попробуйте ещё раз.');
   return m;
+}
+
+const DOORQ = (() => { const b = BOX.join(','); return `[out:json][timeout:60];(node[entrance](${b});node[barrier~"^(gate|swing_gate|sliding_gate|wicket_gate|lift_gate)$"](${b}););out body qt;`; })();
+async function loadDoors() {
+  if (S.map.d) return;
+  const saved = await DB.get('doors').catch(() => null); if (saved) { S.doors = saved; relabel(); return; }
+  if (!navigator.onLine) return;
+  for (const u of [SERVERS[2], SERVERS[0], SERVERS[1]]) {
+    try {
+      const d = await getJSON(u, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(DOORQ) }, 45000);
+      if (!d.elements || d.remark || d.elements.length < 30) continue;
+      const l = []; for (const e of d.elements) { if (!e.tags) continue; const [x, y] = toXY(e.lat, e.lon); if (!inArea(x, y)) continue; const q = doorOf(e.tags, x, y); if (q) l.push(q); }
+      S.doors = l; relabel(); await DB.set('doors', l); toast('Подъезды и въезды добавлены на карту'); return;
+    } catch (e) { }
+  }
 }
 
 /* ───────── 5. База данных на телефоне ───────── */
@@ -630,7 +653,21 @@ function mySprite(o) {
 function countSprite(g, n, men) { const k = CAT[g] || CAT.office, w = 46; return sprite('cnt' + k.id + n + (men ? 'm' : '') + dark, w, w, x => { x.translate(3, 3); if (men) haveRing(x, 20, 17); x.beginPath(); x.arc(20, 20, 17, 0, 7); x.fillStyle = k.c; x.fill(); x.lineWidth = 2.4; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#fff'; x.font = '700 15px ' + FF; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, 20, 20.5); if (men) haveMark(x, 34, 6); }); }
 function pinSprite(o, sel) { const c = colorOf(o), i = o.type === 'org' && CAT[o.cg] && o.cg !== 'office' ? CAT[o.cg].i : typeOf(o).icon, r = sel ? 21 : 16, men = hasMen(o), w = r * 2 + (men ? 20 : 8), faint = o.face && o.fl == null && o.type === 'org'; return sprite('pin' + c + i + r + (faint ? 'f' : '') + (men ? 'm' : ''), w, w, x => { x.save(); x.shadowColor = 'rgba(30,10,10,.35)'; x.shadowBlur = 4; x.shadowOffsetY = 1; x.fillStyle = '#fff'; x.beginPath(); x.arc(w / 2, w / 2, r, 0, 7); x.fill(); x.shadowColor = 'transparent'; if (men) haveRing(x, w / 2, r - 1); x.fillStyle = x.strokeStyle = c; x.beginPath(); x.arc(w / 2, w / 2, r - 2, 0, 7); if (faint) { x.lineWidth = 2; x.setLineDash([4, 3]); x.stroke(); x.setLineDash([]); } else x.fill(); const k = r / 18; x.translate(w / 2 - 12 * k, w / 2 - 12 * k); x.scale(k, k); x.strokeStyle = faint ? c : '#fff'; x.lineWidth = 2.2; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[i] || IC.pin)); x.restore(); if (men) haveMark(x, w / 2 + r * .8, w / 2 - r * .8); }); }
 const NEAR = 800;                                                      // ближе этого расстояния видны мои объекты и организации
-const stem = (o, sel) => o.face ? 0 : sel ? 38 : 30;                   // то, что стоит на фасаде, рисуем ровно на своём этаже, без ножки
+const stem = (o, sel) => o.face ? 0 : sel ? 38 : 30;
+const DOORZ = 420, isEntry = o => o.type === 'door' || o.type === 'gate' || o.type === 'bar';   // входы и въезды видны ближе этого расстояния
+const DOORKINDS = ['Подъезд жилого дома', 'Вход в офисы', 'Другой вход'], DOORN = { s: 'Подъезд', m: 'Главный вход', e: 'Вход', g: 'Ворота во двор', l: 'Шлагбаум' };
+const doorList = () => (S.map && (S.map.d || S.doors)) || [];
+const doorTitle = (ek, num) => ek === DOORKINDS[0] ? (num ? 'Подъезд ' + num : '') : (ek === DOORKINDS[1] ? 'Вход в офисы' : 'Вход') + (num ? ' ' + num : '');
+const doorNum = o => String(o.num || '').slice(0, 4);
+function doorSprite(k, num, shut, mine) {
+  const col = k === 'l' ? '#b3261e' : k === 'g' ? '#0b7685' : '#19794f', w = 26;
+  return sprite('dr' + k + num + (shut ? 'x' : '') + (mine ? 'o' : '') + dark, w, w, x => {
+    x.beginPath(); if (x.roundRect) x.roundRect(3, 3, 20, 20, k === 'g' || k === 'l' ? 10 : 5); else x.rect(3, 3, 20, 20); x.fillStyle = col; x.fill(); x.lineWidth = mine ? 2.6 : 1.6; x.strokeStyle = mine ? '#ffd24a' : '#fff'; x.stroke();
+    if (num) { x.fillStyle = '#fff'; x.font = '700 ' + (num.length > 2 ? 9 : 12) + 'px ' + FF; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(num, 13, 13.5); }
+    else { x.translate(6, 6); x.scale(14 / 24, 14 / 24); x.strokeStyle = '#fff'; x.lineWidth = 2.4; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(IC[k === 'l' ? 'gate' : k === 'g' ? 'drive' : 'door'])); }
+    if (shut) { x.fillStyle = '#e8a21a'; x.beginPath(); x.arc(21, 5, 3.5, 0, 7); x.fill(); }
+  });
+}                   // то, что стоит на фасаде, рисуем ровно на своём этаже, без ножки
 let hits = [], LAB = [], PINS = [], labT = -1e9, labOld = false, shown = new Set();
 const relabel = () => { labT = -1e9; dirty = true; };
 const LZ = 150;                                                      // места и номера домов разложены по квадратам 150 м
@@ -641,7 +678,7 @@ function layout() {
   const free = (x, y, w, h) => { const a = x - w / 2, b = y - h / 2, c = x + w / 2, d = y + h / 2; if (c < 0 || a > W || d < 0 || b > H) return false; for (const q of boxes) if (a < q[2] && c > q[0] && b < q[3] && d > q[1]) return false; boxes.push([a, b, c, d]); return true; };
   const far = (x, y) => Math.hypot(x - V.e[0], y - V.e[1], V.e[2]);
   const mine = visible().filter(o => !UI.draft || UI.draft.id !== o.id); if (UI.draft && UI.draft.xy) mine.push(UI.draft);
-  const A = [], all_ = C.d < NEAR || filtering(); for (const o of mine) { if (!all_ && o !== UI.draft && UI.sel !== o.id && !(UI.route && o.type === 'meet' && o.date === UI.route.d)) continue; const p = project(...o.at); if (p && p[2] < 9000 && p[0] > -60 && p[0] < W + 60 && p[1] > -60 && p[1] < H + 90) A.push([o, p, o === UI.draft || UI.sel === o.id]); }
+  const A = [], all_ = C.d < NEAR || filtering(); for (const o of mine) { if (!all_ && o !== UI.draft && UI.sel !== o.id && !(UI.route && o.type === 'meet' && o.date === UI.route.d)) continue; if (isEntry(o) && o !== UI.draft && UI.sel !== o.id && !filtering()) continue; const p = project(...o.at); if (p && p[2] < 9000 && p[0] > -60 && p[0] < W + 60 && p[1] > -60 && p[1] < H + 90) A.push([o, p, o === UI.draft || UI.sel === o.id]); }
   A.sort((a, b) => b[2] - a[2] || a[1][2] - b[1][2]);
   for (const [o, p, sel] of A) { const y = p[1] - stem(o, sel); if (sel) boxes.push([p[0] - 22, y - 22, p[0] + 22, y + 22]); const sm = !sel && isO(o) && !filtering(), pin = sel || free(p[0], y, sm ? 24 : 30, sm ? 24 : 30), it = { o, sel, pin, sm, t: null }; PINS.push(it); if (pin) T.push([it, p, y]); }
   for (const [it, p, y] of T) { const { o, sel, sm } = it; if (sm) { if (o.title && C.d < 700 && !(o.b && o.b === HB && C.p > .3)) { const h = hasMen(o), wt = h ? 700 : 500, m = measure(o.title, 12, wt); if (free(p[0], y + (h ? 19 : 14) + m.h / 2, m.w, m.h)) it.t = [o.title, 12, wt, h ? (dark ? '#7fd3a4' : '#0b6b38') : dark ? '#e6d8d2' : '#43302b']; } continue; } if (o.title && (sel || C.d < 1400) && !(o.face && o.b === HB && C.p > .3)) { const c = dark ? '#fff' : '#261b18', m = measure(o.title, 13, 700); if (sel || free(p[0], y - 20 - m.h / 2, m.w, m.h)) it.t = [o.title, 13, 700, c]; } }
@@ -653,6 +690,12 @@ function layout() {
   n = 0; for (const g of S.streetsByRank) { if (n > 45) break; const [lim, size] = L[g.c]; for (const l of g.l) {
     const d = far(l[0], l[1]); if (d > lim) continue; const a = project(l[0], l[1], 0); if (!on(a)) continue; const k = d * .02, b = project(l[0] + l[2] * k, l[1] + l[3] * k, 0); if (!b) continue; const an = Math.atan2(b[1] - a[1], b[0] - a[0]), cs = Math.abs(Math.cos(an)), sn = Math.abs(Math.sin(an)), m = measure(g.n, size, 600, true);
     if (!free(a[0], a[1], m.w * cs + m.h * sn, m.w * sn + m.h * cs)) continue; LAB.push({ st: l, k, t: g.n, size, x: l[0], y: l[1] }); if (++n > 45) break; } }
+  if (C.d < DOORZ && !S.cat && !filtering() && !UI.draw) {
+    const own = S.set.mine ? S.objs.filter(o => isEntry(o) && o.p && UI.sel !== o.id && !(UI.draft && UI.draft.id === o.id)) : [];
+    const put = (x, y, z, k, num, shut, more) => { const q = project(x, y, z); if (!on(q) || (C.p > .25 && hidden(x, y, z))) return; if (!free(q[0], q[1], 19, 19)) return; LAB.push({ dr: k, num, shut, x, y, z, ...more }); };
+    for (const o of own) put(o.at[0], o.at[1], o.face ? 2.2 : 1, o.type === 'bar' ? 'l' : o.type === 'gate' ? 'g' : 's', o.type === 'door' ? doorNum(o) : '', o.access === 'Закрыт', { o });
+    for (const d of doorList()) if (Math.hypot(d[0] - C.x, d[1] - C.y) < 260 && !own.some(o => Math.hypot(o.xy[0] - d[0], o.xy[1] - d[1]) < 4)) put(d[0], d[1], 2, d[2], d[3].slice(0, 4), d[4], { d });
+  }
   const near = (k, R, max, lim, f) => { const l = []; for (const e of binNear(C.x, C.y, R, k)) { const x = k ? e.c[0] : e.x, y = k ? e.c[1] : e.y, d = far(x, y); if (d < lim) l.push([e, d + (shown.has(e) ? -200 : 0)]); } l.sort((a, b) => a[1] - b[1]); let c = 0, tries = 0; for (const q of l) { if (c >= max || tries++ > 500) break; if (f(q[0])) { c++; next.add(q[0]); } } }, next = new Set();
   const poi = p => {
     if (p.own || p.dup) return false; if (p.o) return add(p.n, 12, 500, dark ? '#d8c3e6' : '#5a3d78', p.px, p.py, p.z || 0, 0, { p }); const q = project(p.px, p.py, p.z || 0); if (!on(q) || (p.face && C.p > .25 && hidden(p.px, p.py, p.z))) return false; if (!free(q[0], q[1], 23, 23)) return false;
@@ -683,6 +726,7 @@ function overlay(now) {
   const put = (s, x, y) => ctx.drawImage(s, x - s.w / 2, y - s.h / 2, s.w, s.h), out = (q, m) => !q || q[0] < -m || q[0] > W + m || q[1] < -m || q[1] > H + m;
   for (const l of LAB) {
     const q = project(l.x, l.y, l.z || 0); if (out(q, 80)) continue;
+    if (l.dr) { put(doorSprite(l.dr, l.num, l.shut, !!l.o), q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 15, o: l.o, door: l.d }); continue; }
     if (l.st) { const b = project(l.x + l.st[2] * l.k, l.y + l.st[3] * l.k, 0); if (!b) continue; let an = Math.atan2(b[1] - q[1], b[0] - q[0]); if (an > Math.PI / 2) an -= Math.PI; if (an < -Math.PI / 2) an += Math.PI; ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(an); put(textSprite(l.t, l.size, 600, dark ? '#d9c8c0' : '#5b4640', true), 0, 0); ctx.restore(); continue; }
     if (l.cl) { const k = countSprite(l.ico, l.cl.length, l.cl.some(e => e.o && hasMen(e.o))); put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 22, cl: l.cl }); continue; }
     if (l.ico) { const k = catSprite(l.ico, l.faint, l.big, l.o && hasMen(l.o)); if (l.t) { const s = textSprite(l.t, l.size, l.weight, l.col); put(s, q[0], q[1] + k.h / 2 + s.h / 2 - 2); } put(k, q[0], q[1]); hits.push({ x: q[0], y: q[1], r: 18, p: l.p, o: l.o }); continue; }
@@ -719,7 +763,7 @@ const BASE = [
   { id: 'meet', name: 'Встреча', many: 'Встречи', icon: 'meet', color: '#0f6e6a', geom: 'point', f: ['date', 'time', 'meet', 'link', 'contacts', 'floor'] },
   { id: 'note', name: 'Заметка', many: 'Заметки', icon: 'note', color: '#b86a00', geom: 'point', f: ['date'] },
   { id: 'event', name: 'Событие', many: 'События', icon: 'event', color: '#7a3fb0', geom: 'point', f: ['date', 'time'] },
-  { id: 'door', name: 'Вход', many: 'Входы', icon: 'door', color: '#19794f', geom: 'point', f: ['access', 'walk'] },
+  { id: 'door', name: 'Вход', many: 'Входы', icon: 'door', color: '#19794f', geom: 'point', f: ['door', 'access', 'walk'] },
   { id: 'gate', name: 'Въезд', many: 'Въезды', icon: 'drive', color: '#0b7685', geom: 'point', f: ['access', 'walk'] },
   { id: 'parking', name: 'Парковка', many: 'Парковки', icon: 'parking', color: '#3a49c4', geom: 'point', f: ['access', 'places'] },
   { id: 'bar', name: 'Шлагбаум', many: 'Шлагбаумы', icon: 'gate', color: '#b3261e', geom: 'point', f: ['walk'] },
@@ -803,9 +847,9 @@ let act = {};                                                        // обра
 const run = e => { const b = e.target.closest('[data-a]'); if (b) { const f = act[b.dataset.a] || ACT[b.dataset.a]; if (f) f(b.dataset.v, b); } };
 document.addEventListener('click', run);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.map) chrome(); });   // новый день: пересчитать срочные
-const bars = () => { const s = sheet.classList.contains('on'); $('#bar').hidden = s || !!UI.nav || !!UI.draw || !!UI.pick; $('#nav').hidden = s || !UI.nav || !!UI.draw || !!UI.pick; };
+const bars = () => { const s = sheet.classList.contains('on'); $('#bar').hidden = s || !!UI.nav || !!UI.draw || !!UI.pick || !!UI.mark; $('#nav').hidden = s || !UI.nav || !!UI.draw || !!UI.pick || !!UI.mark; };
 function open(title, html, buttons, handlers, cls = '') { if (UI.pick) { UI.pick = null; $('#place').hidden = true; } act = handlers || {}; UI.inCat = false; UI.onMe = null; UI.onInput = null; $('#sheet h2').textContent = title; body.innerHTML = html; foot.innerHTML = buttons || ''; body.scrollTop = 0; sheet.className = 'on ' + cls; bars(); }
-function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); bars(); act = {}; UI.onInput = null; UI.build = null; UI.inCat = false; UI.onMe = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0); }
+function close(keep) { sheet.className = sheet.className.replace(/\bon\b/, ''); bars(); act = {}; UI.onInput = null; UI.build = null; UI.inCat = false; UI.onMe = null; if (!keep) { UI.sel = null; UI.draft = null; UI.rq = false; highlight(null); freeUrls(); buildShapes(); } document.activeElement && document.activeElement.blur(); scrollTo(0, 0);  if (UI.mark) markBar(); }
 body.addEventListener('input', e => UI.onInput && UI.onInput(e)); body.addEventListener('change', e => UI.onInput && UI.onInput(e));
 { const h = $('#sheet header'); let y0 = null; h.addEventListener('pointerdown', e => { if (!e.target.closest('button')) { y0 = e.clientY; h.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; } }); h.addEventListener('pointermove', e => { if (y0 != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; }); const end = e => { if (y0 == null) return; const d = e.clientY - y0; y0 = null; sheet.style.transition = sheet.style.transform = ''; if (d > 90) ACT.close(); }; h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end); }
 let tt; const toast = s => { const t = $('#toast'); t.textContent = s; t.className = 'on'; clearTimeout(tt); tt = setTimeout(() => t.className = '', 2800); };
@@ -846,13 +890,14 @@ UI.tap = (x, y) => {
   if (UI.draft) return; const pk = UI.pick;
   let best = null, bd = 1e9; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r && d < bd) { bd = d; best = h; } }
   if (best && best.cl) { const l = best.cl, a = l.map(e => [e.x, e.y]), sp = Math.max(...a.map(p => Math.hypot(p[0] - a[0][0], p[1] - a[0][1]))); if (sp < 25 || C.d < 160) return showGroup(l); return fly({ x: a.reduce((s, p) => s + p[0], 0) / a.length, y: a.reduce((s, p) => s + p[1], 0) / a.length, d: clamp(sp * 3, 120, C.d * .5) }, 500); }
+  if (UI.mark) return markDoor(x, y);
   if (pk) { if (best && best.o && pk.ok(best.o)) return pk.hit({ o: best.o }); if (best && best.p && !(best.p.s > 0)) return pk.hit(best.p.own ? { o: best.p.own } : { p: best.p }); const b = pickBuilding(x, y); return b ? pk.house(b.b) : undefined; }
-  if (best) return best.o ? showObj(best.o) : showPoi(best.p);
+  if (best) return best.o ? showObj(best.o) : best.door ? showDoor(best.door) : showPoi(best.p);
   const b = pickBuilding(x, y); if (b) return showBuilding(b.b, b);
   const g = groundAt(x, y); if (g) { const px = g[2] * 2 * TAN / H * 14; for (const o of visible()) { if (!o.pts) continue; if (typeOf(o).geom === 'poly' ? inRing(o.pts, g[0], g[1]) : o.pts.some((v, i) => i % 2 === 0 && i + 3 < o.pts.length && segDist(g[0], g[1], v, o.pts[i + 1], o.pts[i + 2], o.pts[i + 3]) < px)) return showObj(o); } }
   if (sheet.classList.contains('on')) close();
 };
-UI.long = (x, y) => { if (UI.draw || UI.draft || UI.pick) return; const h = spot(x, y); if (h) pickType(h); };
+UI.long = (x, y) => { if (UI.draw || UI.draft || UI.pick || UI.mark) return; const h = spot(x, y); if (h) pickType(h); };
 function spot(x, y) { const b = pickBuilding(x, y); if (b) return b; const g = groundAt(x, y); if (g && !inArea(g[0], g[1])) { toast('Это место за пределами карты'); return null; } return g && { x: g[0], y: g[1], z: 0 }; }
 
 /* Список, поиск, фильтры */
@@ -1178,15 +1223,16 @@ function showPoi(p, go) {
 function showBuilding(b, h, go, tab) {
   UI.list = false; UI.sel = null; UI.build = b; highlight(b); buildShapes(); const H1 = heightOf(b), own = S.floors[b.id], fl = floorsOf(b);
   const here = S.objs.filter(o => o.p && (inPoly(b.r, ...o.xy) || b.r[0].some((v, i, r) => i % 2 === 0 && segDist(o.xy[0], o.xy[1], v, r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length]) < 6)));
-  const mineOrg = here.filter(isO), other = here.filter(o => !isO(o)), ps = (S.inB.get(b) || []).map((p, i) => [p, i]).filter(([p]) => !p.own || !mineOrg.includes(p.own)), n = mineOrg.length + ps.length; if (!tab) tab = n ? 'in' : 'about';
+  const mineOrg = here.filter(isO), other = here.filter(o => !isO(o) && !(o.type === 'door' && o.b === b)), ps = (S.inB.get(b) || []).map((p, i) => [p, i]).filter(([p]) => !p.own || !mineOrg.includes(p.own)), n = mineOrg.length + ps.length; if (!tab) tab = n ? 'in' : 'about';
   const li = (a, v, i, t, s, ok) => `<button class="li" data-a="${a}" data-v="${esc(v)}">${i}<span><b>${esc(t)}</b><span class="m s">${esc(s)}</span>${ok ? `<span class="s ok">${esc(ok)}</span>` : ''}</span></button>`, st = v => { const o = openNow(v); return o && o.on ? openLabel(v) : ''; };
   const inside = q => { const w = words(q || ''), f = s => w.every(x => s.includes(x)); const L = [...mineOrg.filter(o => f(hay(o))).map(o => ({ f: o.fl, m: 0, n: o.title || '', h: li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }, hasMen(o)), o.title || typeOf(o).name, [hasMen(o) && manLine(o), o.cat, splitTel(o.phone)[0]].filter(Boolean).join(' · '), st(o.hours)) })), ...ps.filter(([p]) => f(p.q)).map(([p, i]) => ({ f: p.fl, m: 1, n: p.n, h: li('poi', i, `<span class="ico" style="background:${(CAT[p.g] || CAT.office).c}">${ic((CAT[p.g] || CAT.office).i, 22)}</span>`, p.n, [p.o ? '' : p.k || POI[p.c], splitTel(p.ph)[0]].filter(Boolean).join(' · '), st(p.hr)) }))].sort((a, c) => (a.f ?? 999) - (c.f ?? 999) || a.m - c.m || a.n.localeCompare(c.n, 'ru')), known = L.some(e => e.f != null); let last; return L.map(e => { const k = e.f ?? 'x', t = known && k !== last ? `<h3>${k === 'x' ? 'Этаж не указан' : k < 0 ? 'Подвальный этаж' : k + ' этаж'}</h3>` : ''; last = k; return t + e.h; }).join('') || '<p class="m">Ничего не нашлось.</p>'; };
   const seg = `<div class="seg" role="tablist"><button data-a="tab" data-v="in" role="tab" aria-selected="${tab === 'in'}" class="${tab === 'in' ? 'on' : ''}">В здании${n ? ' · ' + n : ''}</button><button data-a="tab" data-v="about" role="tab" aria-selected="${tab !== 'in'}" class="${tab === 'in' ? '' : 'on'}">О здании</button></div>`;
   open(b.n || b.a || 'Здание', seg + (tab === 'in' ? (n ? (n > 8 ? '<input id="iq" type="search" autocomplete="off" placeholder="Найти в этом здании" aria-label="Найти в этом здании">' : '') + `<div id="ins">${inside()}</div>` : `<p class="m">В открытых данных нет организаций в этом здании.</p>${findLink('организации', b.a || b.n)}`)
     : `<p class="m">${b.n && b.a ? esc(b.a) + ' · ' : ''}${own ? `Этажей: ${own}` : b.e ? `Высота примерная, ~${Math.round(H1)} м` : b.l ? `Этажей: ${b.l}` : `Высота ${Math.round(H1)} м`}</p>
     ${other.length ? '<h3>Мои объекты здесь</h3>' + other.map(o => li('obj', o.id, dotIcon({ color: colorOf(o), icon: typeOf(o).icon }), o.title || typeOf(o).name, orgOf(o) ? orgOf(o).title : typeOf(o).name)).join('') : ''}
+    <h3>Подъезды и входы</h3>${doorRows(b).map(e => li(e.a, e.v, e.i, e.t, e.s)).join('')}<button class="btn" style="margin:8px 0 4px" data-a="mark">${ic('plus', 20)}Отметить подъезд или вход</button>
     <label class="f" style="margin-top:12px"><span>Этажность: <b id="fv">${fl}</b></span><input type="range" id="fl" min="1" max="40" value="${clamp(fl, 1, 40)}"></label>`),
-    `<button class="btn p w" data-a="here">${ic('plus')}Добавить</button><button class="btn w" data-a="nav">${ic('walk', 20)}Как дойти</button>`, { nav: () => navTo({ x: b.c[0], y: b.c[1], b, n: b.n || b.a || 'Здание' }), here: () => pickType(h), tab: v => showBuilding(b, h, false, v), poi: i => showPoi(S.inB.get(b)[+i]) }, tab === 'in' && n > 4 ? 'tall half' : 'half');
+    `<button class="btn p w" data-a="here">${ic('plus')}Добавить</button><button class="btn w" data-a="nav">${ic('walk', 20)}Как дойти</button>`, { nav: () => navTo({ x: b.c[0], y: b.c[1], b, n: b.n || b.a || 'Здание' }), here: () => pickType(h), tab: v => showBuilding(b, h, false, v), poi: i => showPoi(S.inB.get(b)[+i]), mark: startMark, door: i => showDoor(doorList()[+i]) }, tab === 'in' && n > 4 ? 'tall half' : 'half');
   const people = (S.bld[b.id] || {}).c || [];
   if (tab !== 'in') body.insertAdjacentHTML('beforeend', `<h3>Владелец и управление</h3>${people.map((c, i) => `<div class="li call"><button class="nm" data-a="be" data-v="${i}" aria-label="Изменить: ${esc(c.n || c.r)}"><b>${esc(c.n || c.r)}</b><span class="m s">${esc(c.n ? c.r : '')}</span>${c.p ? `<span class="s">${esc(c.p)}</span>` : ''}${c.x ? `<span class="s txt">${esc(c.x)}</span>` : ''}</button>${c.p ? callBtns(c.p, c.n || c.r) : ''}</div>${c.e ? `<p class="s" style="margin:6px 0"><a class="lnk" href="mailto:${esc(c.e)}">${esc(c.e)}</a></p>` : ''}`).join('')}<button class="btn" style="margin:10px 0 14px" data-a="be" data-v="-1">${ic('plus', 20)}${people.length ? 'Ещё контакт' : 'Добавить владельца'}</button>`); act.be = i => bldForm(b, h, +i);
   UI.onInput = e => { if (e.target.id === 'iq') { if (e.type === 'input') $('#ins').innerHTML = inside(e.target.value); return; } if (e.target.id !== 'fl') return; $('#fv').textContent = e.target.value; if (e.type === 'change') { S.floors[b.id] = +e.target.value; FV++; setS('floors', S.floors).catch(() => toast('Не удалось сохранить')); for (const k of new Set(b.hid ? S.map.b.filter(p => p.of === b.id).map(cellKey) : [cellKey(b)])) buildCell(k); highlight(b); S.objs.forEach(place); for (const p of S.inB.get(b) || []) seat(p); buildShapes(); } };
@@ -1204,6 +1250,42 @@ function bldForm(b, h, i) {
     ok: async () => { const n = { id: c.id || uid() }; for (const k of ['r', 'n', 'p', 'e', 'x']) n[k] = $('#b' + k).value.trim(); if (!n.n && !n.p && !n.e) return toast('Введите имя, телефон или почту'); if (!n.r) n.r = 'Контакт'; if (await save(l[i] ? l.map(x => x === c ? n : x) : [...l, n])) { toast('Контакт сохранён'); back(); } }
   }, 'half');
   const save = async c => { const o = { ...S.bld }; if (c.length) o[b.id] = { c }; else delete o[b.id]; try { await setS('bld', o); } catch (e) { toast('Не удалось сохранить'); return false; } S.bld = o; return true; }; UI.rq = true; UI.dirtyForm = false; UI.onInput = () => { UI.dirtyForm = true; };
+}
+
+/* Подъезды и въезды */
+function showDoor(d) {
+  const [x, y, k, num, shut] = d, b = S.nearB(x, y), title = k === 's' && num ? 'Подъезд ' + num : DOORN[k] + (num ? ' ' + num : ''), h = { x, y, b, z: b ? 1 : 0 };
+  UI.list = false; UI.sel = null;
+  open(title, `<p class="m">${esc([(b && b.a) || nearAddr(x, y), shut ? 'закрыто для посторонних' : ''].filter(Boolean).join(' · '))}</p><p class="m s">Из открытых данных OpenStreetMap. Если номер неверный или его нет, отметьте точку сами.</p>`,
+    `<button class="btn p w" data-a="own">${ic('plus')}${k === 'g' || k === 'l' ? 'Сохранить как своё' : 'Указать номер'}</button><button class="btn w" data-a="nav">${ic('walk', 20)}Как дойти</button>`, {
+    nav: () => navTo({ x, y, b, n: title }),
+    own: () => { const t = BASE.find(t => t.id === (k === 'l' ? 'bar' : k === 'g' ? 'gate' : 'door')); close(true); create(t, h, t.id === 'door' ? { num, ek: k === 's' ? DOORKINDS[0] : DOORKINDS[2] } : { walk: 'yes' }); } }, 'half');
+}
+function doorRows(b) {                                               // входы этого дома: мои и из открытых данных
+  const on = (x, y) => S.nearB(x, y) === b, own = S.objs.filter(o => o.type === 'door' && o.p && o.b === b);
+  const l = own.map(o => ({ n: doorNum(o), t: o.title || 'Вход', s: [o.ek, o.access !== 'Свободный' && o.access].filter(Boolean).join(' · '), a: 'obj', v: o.id, i: dotIcon(BASE.find(t => t.id === 'door')) }));
+  doorList().forEach((d, i) => { if (d[2] === 'g' || d[2] === 'l' || !on(d[0], d[1]) || own.some(o => Math.hypot(o.xy[0] - d[0], o.xy[1] - d[1]) < 4)) return; l.push({ n: d[3], t: d[2] === 's' && d[3] ? 'Подъезд ' + d[3] : DOORN[d[2]] + (d[3] ? ' ' + d[3] : ''), s: 'из открытых данных', a: 'door', v: i, i: `<span class="ico" style="background:#7d938a">${ic('door', 22)}</span>` }); });
+  return l.sort((a, c) => (parseInt(a.n, 10) || 999) - (parseInt(c.n, 10) || 999));
+}
+function startMark() {
+  close(true); UI.mark = { n: 0 }; S.cat = ''; if (C.d > 260) fly({ d: 240 }, 500); markBar();
+}
+function markBar() {
+  const el = $('#place'); el.hidden = false; bars(); $('#bar').hidden = true;
+  el.innerHTML = `<p>Нажимайте на стену дома там, где подъезд или вход.${UI.mark.n ? ' Отмечено: ' + UI.mark.n + '.' : ''}</p><div class="row"><button class="btn p w" data-a="md">Готово</button></div>`;
+  act = { md: endMark };
+}
+function endMark() { UI.mark = null; $('#place').hidden = true; act = {}; bars(); relabel(); }
+function markDoor(x, y) {
+  const h = spot(x, y); if (!h) return; const b = h.b || S.nearB(h.x, h.y); if (!b) return toast('Нажмите на стену дома или рядом с ней');
+  const nums = S.objs.filter(o => o.type === 'door' && o.b === b).map(o => parseInt(o.num, 10)).filter(n => n > 0), kind = UI.mark.kind || DOORKINDS[0];
+  $('#place').hidden = true;
+  open(b.a || b.n || 'Дом', `<div class="two"><label class="f"><span>Что за вход</span><select id="mk">${DOORKINDS.map(k => `<option${k === kind ? ' selected' : ''}>${k}</option>`).join('')}</select></label><label class="f"><span>Номер</span><input id="mn" inputmode="numeric" autocomplete="off" value="${nums.length ? Math.max(...nums) + 1 : ''}"></label></div>`,
+    `<button class="btn" data-a="mc">Отмена</button><button class="btn p w" data-a="ms">Сохранить</button>`, { mc: () => close(), ms: async (v, btn) => {
+      if (!UI.mark) return close(); btn.disabled = true; const num = $('#mn').value.trim().slice(0, 6), ek = $('#mk').value, title = doorTitle(ek, num);
+      const o = { id: uid(), type: 'door', t: Date.now(), p: toLL(h.x, h.y), addr: b.a || nearAddr(h.x, h.y), num, ek, access: 'Свободный' }; if (title) o.title = title;
+      if (!await commit(o)) { btn.disabled = false; return; } S.set.mine = true; UI.mark.n++; UI.mark.kind = ek; close(); relabel();
+    } }, 'half');
 }
 
 /* Добавление */
@@ -1250,6 +1332,7 @@ function form(o, isNew) {
   if (has('link')) h += `<span class="lab">Организация</span><div id="lk"></div>`;
   if (has('cat')) h += inp('cat', 'Вид деятельности', 'placeholder="Банк, кафе, клиника…"');
   if (has('date') && !has('meet')) h += has('time') ? `<div class="two">${inp('date', 'Дата', 'type="date"')}${inp('time', 'Время', 'type="time"')}</div>` : inp('date', 'Дата', 'type="date"');
+  if (has('door')) h += `<div class="two">${sel('ek', 'Что за вход', DOORKINDS)}${inp('num', 'Номер подъезда', 'inputmode="numeric"')}</div>`;
   if (has('access')) h += sel('access', 'Доступ', ['Свободный', 'По пропуску', 'Закрыт']);
   if (has('walk')) h += `<label class="f"><span>Пешеход здесь</span><select data-k="walk"><option value="yes"${blocks(o) ? '' : ' selected'}>Пройдёт</option><option value="no"${blocks(o) ? ' selected' : ''}>Не пройдёт, маршрут идёт в обход</option></select></label>${t.geom === 'point' ? `<div id="wd"${blocks(o) ? '' : ' hidden'}>${(o.wide = o.wide || 6, rng('wide', 'Ширина перекрытия', ' м', 'min="2" max="30"'))}</div>` : ''}`;
   if (t.id === 'pass') h += '<p class="m s">Маршрут сможет пройти по этой линии, даже если на карте здесь дом или забор.</p>';
@@ -1276,7 +1359,7 @@ function form(o, isNew) {
     link: v => { UI.dirtyForm = true; delete o.con; if (v[0] === 'm') o.org = v.slice(1); else UI.linkPoi = S.map.p[+v.slice(1)]; lk(); }, unlink: () => { UI.dirtyForm = true; UI.linkPoi = null; delete o.org; delete o.con; lk(); },
     con: () => { (o.contacts = o.contacts || []).push({ id: uid(), n: '', r: (t.id === 'org' || t.org) && !o.contacts.length ? ROLES[0] : '', p: '' }); cons(); }, uncon: v => { o.contacts.splice(+v, 1); cons(); }, rmo: v => { o.delP.push(v); ph(); }, rmn: v => { o.addP.splice(+v, 1); ph(); },
     save: async (v, b) => {
-      if (t.id === 'meet' && !o.date) return toast('Укажите дату встречи'); b.disabled = true; if (UI.linkPoi) { const g = place(fromPoi(UI.linkPoi)); if (!await commit(g)) { b.disabled = false; return; } o.org = g.id; UI.linkPoi = null; } o.contacts = (o.contacts || []).filter(c => c.n || c.p); if (!o.contacts.length) delete o.contacts; if (has('cam')) { o.status = o.status || 'Работает'; const k = parseInt(o.keep, 10); if (k > 0 && k < 3700) o.keep = k; else delete o.keep; } if (has('access')) o.access = o.access || 'Свободный';
+      if (t.id === 'meet' && !o.date) return toast('Укажите дату встречи'); b.disabled = true; if (UI.linkPoi) { const g = place(fromPoi(UI.linkPoi)); if (!await commit(g)) { b.disabled = false; return; } o.org = g.id; UI.linkPoi = null; } o.contacts = (o.contacts || []).filter(c => c.n || c.p); if (!o.contacts.length) delete o.contacts; if (has('cam')) { o.status = o.status || 'Работает'; const k = parseInt(o.keep, 10); if (k > 0 && k < 3700) o.keep = k; else delete o.keep; } if (has('access')) o.access = o.access || 'Свободный'; if (has('door')) { o.ek = o.ek || DOORKINDS[0]; if (!o.title || /^(Подъезд|Вход|Вход в офисы)( \S+)?$/.test(o.title)) o.title = doorTitle(o.ek, o.num || ''); if (!o.title) delete o.title; }
       try { for (const p of o.addP) await putPhoto({ id: uid(), obj: o.id, b: p.b }); for (const id of o.delP) await DB.run('photos', 'readwrite', s => s.delete(id)); } catch (e) { b.disabled = false; return toast('Фото не сохранились: проверьте свободное место'); }
       o.ph = (await photosOf(o.id)).length; o.addP = []; o.delP = []; if (!await commit(o)) { b.disabled = false; return; }
       UI.dirtyForm = false; UI.draft = null; freeUrls(); if (!pass(o)) toast('Сохранено, но скрыто фильтром'); else toast('Сохранено'); showObj(o, true); if (isNew && t.id === 'meet' && o.time && S.set.sc) scRun(o).then(() => UI.sel === o.id && showObj(o));
@@ -1347,7 +1430,7 @@ function checkObj(o) {                                               // копи
   const s = v => typeof v === 'string' ? v.slice(0, 5000) : undefined, ll = p => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) ? [+p[0], +p[1]] : null, col = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : undefined;
   if (!o || typeof o.id !== 'string' || typeof o.type !== 'string') return null; const r = { id: o.id.slice(0, 60), type: o.type.slice(0, 60), t: +o.t || Date.now(), ph: +o.ph || 0 }; for (const k of ['osm', 'org', 'con']) if (typeof o[k] === 'string') r[k] = o[k].slice(0, 60);
   if (Array.isArray(o.g)) { r.g = o.g.map(ll).filter(Boolean); if (r.g.length < 2) return null; } else if (!(r.p = ll(o.p))) return null;
-  for (const k of ['title', 'desc', 'addr', 'cat', 'phone', 'site', 'hours', 'time', 'access', 'places', 'status', 'owner', 'email', 'floor']) if (s(o[k])) r[k] = s(o[k]); if (/^\d{4}-\d\d-\d\d$/.test(o.date || '')) r.date = o.date; if (col(o.color)) r.color = o.color;
+  for (const k of ['title', 'desc', 'addr', 'cat', 'phone', 'site', 'hours', 'time', 'access', 'places', 'status', 'owner', 'email', 'floor', 'num', 'ek']) if (s(o[k])) r[k] = s(o[k]); if (/^\d{4}-\d\d-\d\d$/.test(o.date || '')) r.date = o.date; if (col(o.color)) r.color = o.color;
   for (const [k, a, b, d] of [['dir', 0, 360, 0], ['fov', 10, 360, 70], ['range', 1, 1000, 40], ['height', 0, 300, 4]]) if (o.type === 'camera') r[k] = clamp(isFinite(o[k]) ? +o[k] : d, a, b);
   if (o.type === 'camera') { const k = parseInt(o.keep, 10), D = v => /^\d{4}-\d\d-\d\d$/.test(v || '') ? v : '', H2 = v => /^\d\d:\d\d$/.test(v || '') ? v : ''; if (k > 0 && k < 3700) r.keep = k; if (Array.isArray(o.reqs)) r.reqs = o.reqs.filter(q => q && D(q.date)).map(q => ({ id: typeof q.id === 'string' && !q.id.includes('|') ? q.id.slice(0, 60) : uid(), t: +q.t || Date.now(), s: RS[q.s] ? q.s : 'new', date: q.date, a: H2(q.a), b: H2(q.b), until: D(q.until), x: s(q.x) || '', log: (Array.isArray(q.log) ? q.log : []).filter(l => l && RS[l.s]).map(l => ({ t: +l.t || Date.now(), s: l.s, w: s(l.w) || '', x: s(l.x) || '' })) })); }
   if (/^(yes|no)$/.test(o.walk || '')) r.walk = o.walk; if (Number.isFinite(o.wide)) r.wide = clamp(o.wide, 2, 30);
@@ -1587,7 +1670,7 @@ async function unlock() {                                            // не в�
   if (S.away) await loadAll(); S.away = false; if (S.map) { settle(); buildCity(); refresh(); } locked = false; hidAt = 0; lockHide();
 }
 function lockNow() {
-  if (!LOCK || locked) return; if (!lockEl.hidden) return location.reload(); locked = true; if (UI.pick) { UI.pick = null; $('#place').hidden = true; act = {}; bars(); } $('#dlg').hidden = true; $('#view').hidden = true; $('#view').innerHTML = ''; document.activeElement && document.activeElement.blur();
+  if (!LOCK || locked) return; if (!lockEl.hidden) return location.reload(); locked = true; if (UI.mark) endMark(); if (UI.pick) { UI.pick = null; $('#place').hidden = true; act = {}; bars(); } $('#dlg').hidden = true; $('#view').hidden = true; $('#view').innerHTML = ''; document.activeElement && document.activeElement.blur();
   busy('Кентрон 3D'); if (!(UI.dirtyForm || UI.draw || UI.draft)) { close(); S.away = true; UI.route = null; if (UI.nav) navEnd(); UI.q = ''; S.cat = ''; S.only.clear(); S.tags.clear(); S.objs = []; S.types = []; S.floors = {}; S.lv = {}; S.bld = {}; S.wait = []; MK = null; if (S.map) { settle(); refresh(); } }   // незаконченную форму не теряем
   return unlock();
 }
@@ -1671,5 +1754,5 @@ async function hello() {                                             // пред
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('sw.js').catch(() => { }); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !UI.draft && !UI.draw) location.reload(); }); }
   resize(); if (!initGL()) { document.body.innerHTML = '<p style="padding:40px 20px">Для трёхмерной карты нужна iOS 15 или новее.</p>'; return; }
   let map; try { await DB.open(); map = await DB.get('map'); Object.assign(S.set, await DB.get('settings')); LOCK = await DB.get('lock') || null; if (LOCK) { S.away = true; busy('Кентрон 3D'); } else await loadAll(); } catch (e) { toast('Память браузера недоступна. Выключите частный доступ.'); }
-  theme(); requestAnimationFrame(loop); if (map) start(map); if (LOCK) await unlock(); if (map) hello(); else intro();
+  theme(); requestAnimationFrame(loop); if (map) start(map); if (LOCK) await unlock(); if (map) { await hello(); loadDoors(); } else intro();
 })();
